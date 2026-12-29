@@ -10,4 +10,4 @@
 
 ## Bug reports
 
-Running the client with `--debug` writes `VALE` lines to the client log: your position, clicks, item changes, totem varbits and each step the plugin chose.
+The **Debug logging** setting writes `VALE` lines to `.runelite/plugin-data/vale-master/debug.log`, and running the client with `--debug` puts them in the client log: your position, clicks, item changes, totem varbits and each step the plugin chose.
