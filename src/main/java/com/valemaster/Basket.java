@@ -1,0 +1,201 @@
+package com.valemaster;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * What the log or forestry basket holds. The game rarely says, so it is worked out from where logs went:
+ * after a basket is used, whatever the inventory and bank lost between them went into it. Some outcomes
+ * also prove the exact count: a Fill that leaves logs behind means the basket is full, and an Empty that
+ * leaves room in the inventory means there is nothing left in it.
+ */
+final class Basket {
+    static final int CAPACITY = 28;
+    /** Ticks to wait for logs to move after a basket click. A Fill has been seen to take 12. */
+    private static final int WINDOW = 30;
+
+    private static final Pattern CONTENTS = Pattern.compile("(\\d+)\\s*x\\s*([A-Za-z]+)");
+
+    enum Use {
+        FILL,
+        EMPTY,
+        OTHER
+    }
+
+    private final Map<Integer, Integer> logs = new HashMap<>();
+    private boolean known;
+    private Use pending;
+    private int until;
+    private Map<Integer, Integer> inventory;
+    private Map<Integer, Integer> bank;
+    /** The game has just said the basket is full. */
+    private boolean full;
+
+    /** False while there may be more or fewer logs inside than counted. */
+    boolean known() {
+        return known;
+    }
+
+    int count(int logId) {
+        return logs.getOrDefault(logId, 0);
+    }
+
+    int total() {
+        return logs.values().stream().mapToInt(Integer::intValue).sum();
+    }
+
+    void used(int tick, Use use) {
+        pending = use;
+        until = tick + WINDOW;
+    }
+
+    /** The player did something else that moves or uses logs, so the next change is not the basket's. */
+    void cancel() {
+        pending = null;
+    }
+
+    /**
+     * Call each tick.
+     *
+     * @param bankNow the bank's contents, or null if it has not been seen
+     * @param freeSlot whether the inventory has room for another log
+     * @return whether the contents changed
+     */
+    boolean update(int tick, Map<Integer, Integer> inventoryNow, Map<Integer, Integer> bankNow, boolean freeSlot) {
+        boolean changed = false;
+        if (full) {
+            changed |= fillUp(inventoryNow);
+            full = false;
+        }
+        if (pending != null && inventory != null) {
+            if (until < 0) {
+                until = tick + WINDOW;
+            }
+            if (tick <= until) {
+                changed |= moved(inventoryNow, bankNow, freeSlot);
+            } else {
+                // A click that moved nothing may just not have happened, so it says nothing about the count.
+                pending = null;
+            }
+        }
+        inventory = new HashMap<>(inventoryNow);
+        bank = bankNow == null ? null : new HashMap<>(bankNow);
+        return changed;
+    }
+
+    private boolean moved(Map<Integer, Integer> inventoryNow, Map<Integer, Integer> bankNow, boolean freeSlot) {
+        int toInventory = 0;
+        int toBank = 0;
+        for (Tier tier : Tier.values()) {
+            int id = tier.logId;
+            int inventoryGain = Gear.count(inventoryNow, id) - Gear.count(inventory, id);
+            int bankGain = bank == null || bankNow == null ? 0 : Gear.count(bankNow, id) - Gear.count(bank, id);
+            int gained = inventoryGain + bankGain;
+            // Emptying only takes logs out, so logs leaving the player are something else.
+            if (gained == 0 || pending == Use.EMPTY && gained < 0) {
+                continue;
+            }
+            toInventory += inventoryGain;
+            toBank += bankGain;
+            // More came out than was counted, or more went in than there was room for, so the count was wrong.
+            if (gained > count(id)) {
+                known = false;
+                logs.put(id, 0);
+            } else if (-gained > CAPACITY - total()) {
+                known = false;
+                logs.clear();
+                logs.put(id, Math.min(CAPACITY, -gained));
+            } else {
+                logs.put(id, count(id) - gained);
+            }
+        }
+        if (toInventory == 0 && toBank == 0) {
+            return false;
+        }
+        // The bank takes everything, so any deposit from a basket leaves it empty.
+        if (toBank > 0 && toInventory == 0 || pending == Use.EMPTY && toInventory > 0 && freeSlot) {
+            logs.clear();
+            known = true;
+        } else if (pending == Use.FILL && toInventory < 0 && toBank == 0) {
+            fillUp(inventoryNow);
+        }
+        // One click moves logs once.
+        pending = null;
+        return true;
+    }
+
+    /** Takes the basket to be full if the inventory still has logs it did not accept. */
+    private boolean fillUp(Map<Integer, Integer> inventoryNow) {
+        for (Tier tier : Tier.values()) {
+            if (Gear.count(inventoryNow, tier.logId) > 0) {
+                logs.put(tier.logId, count(tier.logId) + CAPACITY - total());
+                known = true;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** @param message a game message with tags removed */
+    boolean message(String message) {
+        // Filling with leaves, or having no room to empty into, moves no logs.
+        if (message.contains("Forestry kit") || message.startsWith("You can't empty your basket")) {
+            pending = null;
+            return false;
+        }
+        if (message.contains("basket is full") || message.contains("basket is already full")) {
+            // Which wood fills it comes from what is left in the inventory.
+            full = true;
+            return false;
+        }
+        if (message.contains("basket is empty") || message.startsWith("You empty your basket")) {
+            logs.clear();
+        } else if (message.startsWith("The basket contains")) {
+            logs.clear();
+            Matcher matcher = CONTENTS.matcher(message);
+            while (matcher.find()) {
+                for (Tier tier : Tier.values()) {
+                    if (tier.title.equalsIgnoreCase(matcher.group(2))) {
+                        logs.put(tier.logId, Integer.parseInt(matcher.group(1)));
+                    }
+                }
+            }
+        } else {
+            return false;
+        }
+        known = true;
+        if (message.startsWith("The basket contains")) {
+            // A log basket's Check goes on to offer to empty it, through a dialog rather than the item.
+            pending = Use.EMPTY;
+            until = -1;
+        } else {
+            // The message has already counted any logs that are about to show up as moved.
+            pending = null;
+        }
+        return true;
+    }
+
+    String save() {
+        StringBuilder saved = new StringBuilder(known ? "known" : "guess");
+        logs.forEach((id, quantity) -> saved.append(',').append(id).append(':').append(quantity));
+        return saved.toString();
+    }
+
+    void load(String saved) {
+        logs.clear();
+        known = false;
+        inventory = null;
+        bank = null;
+        if (saved == null) {
+            return;
+        }
+        String[] parts = saved.split(",");
+        known = parts[0].equals("known");
+        for (int i = 1; i < parts.length; i++) {
+            String[] entry = parts[i].split(":");
+            logs.put(Integer.parseInt(entry[0]), Integer.parseInt(entry[1]));
+        }
+    }
+}

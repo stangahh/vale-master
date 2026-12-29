@@ -1,0 +1,234 @@
+package com.valemaster;
+
+import java.util.List;
+import java.util.Map;
+import net.runelite.api.coords.WorldPoint;
+
+/** Works out the single next thing to do. Has no client access, so it can be tested. */
+final class Planner {
+    static final int AT_SITE = 8;
+
+    private Planner() {}
+
+    enum Action {
+        BANK,
+        EMPTY_BASKET,
+        WITHDRAW_LOGS,
+        FILL_BASKET,
+        BUILD,
+        CARVE,
+        FLETCH,
+        STRING,
+        DECORATE,
+        COLLECT,
+        WAIT
+    }
+
+    /** What to do on the way to a totem that still needs decorations made. */
+    enum Cue {
+        NONE,
+        RUN,
+        FLETCH_NOW,
+        KEEP_RUNNING
+    }
+
+    /** Moving cancels fletching but not the other way round, so the run has to be clicked first. */
+    static Cue cue(Step step, WorldPoint player, boolean moving, boolean fletching) {
+        if (step.making() + step.stringing == 0
+                || step.site == null
+                || step.site.location.distanceTo(player) <= AT_SITE) {
+            return Cue.NONE;
+        }
+        if (fletching) {
+            return moving ? Cue.KEEP_RUNNING : Cue.RUN;
+        }
+        return moving ? Cue.FLETCH_NOW : Cue.RUN;
+    }
+
+    static final class Step {
+        final Action action;
+        final Site site;
+        /** Decorations to fletch before this totem can be finished. */
+        final int toFletch;
+        /** More worth making while there is time, without costing a later totem its logs. */
+        final int spare;
+        /** Everything is standing and the load is thin, so there is time to restock if wanted. */
+        boolean topUp;
+        /** Bows to string on the way, so that the next totem gets strung ones. */
+        int stringing;
+
+        Step(Action action, Site site, int toFletch) {
+            this(action, site, toFletch, 0);
+        }
+
+        Step(Action action, Site site, int toFletch, int spare) {
+            this.action = action;
+            this.site = site;
+            this.toFletch = toFletch;
+            this.spare = spare;
+        }
+
+        int making() {
+            return toFletch + spare;
+        }
+
+        @Override
+        public String toString() {
+            return action
+                    + (site == null ? "" : " " + site)
+                    + (toFletch > 0 ? " fletch=" + toFletch : "")
+                    + (spare > 0 ? " spare=" + spare : "")
+                    + (stringing > 0 ? " string=" + stringing : "");
+        }
+    }
+
+    /**
+     * @param last the site most recently worked on, or null at the start of a run
+     * @param supplies what the carried items can build with, or null
+     * @param collectAt offerings worth picking up; 0 never
+     * @param basket logs of the supplies' tier in the basket
+     */
+    static Step next(
+            Map<Site, TotemState> totems,
+            Site last,
+            WorldPoint player,
+            Gear.Supplies supplies,
+            Map<Integer, Integer> inventory,
+            int fletching,
+            int collectAt,
+            int basket) {
+        Site here = null;
+        for (Site site : Site.values()) {
+            if (site.location.distanceTo(player) <= AT_SITE) {
+                here = site;
+            }
+        }
+        if (here != null && collectable(totems.get(here), collectAt)) {
+            return new Step(Action.COLLECT, here, 0);
+        }
+
+        Site target = here != null && totems.get(here).pending() ? here : null;
+        List<Site> loop = List.of(Site.values());
+        int from = here != null ? here.ordinal() : last != null ? last.ordinal() : -1;
+        for (int i = 1; target == null && i <= loop.size(); i++) {
+            Site site = loop.get(Math.floorMod(from + i, loop.size()));
+            if (totems.get(site).pending()) {
+                target = site;
+            }
+        }
+        boolean waiting = target == null;
+        if (waiting) {
+            for (Site site : loop) {
+                if (collectable(totems.get(site), collectAt)) {
+                    return new Step(Action.COLLECT, site, 0);
+                }
+            }
+            // Head for the next to fall, ties going to whichever comes first round the loop.
+            for (int i = 1; i <= loop.size(); i++) {
+                Site site = loop.get(Math.floorMod(from + i, loop.size()));
+                if (target == null || totems.get(site).durability < totems.get(target).durability) {
+                    target = site;
+                }
+            }
+        }
+
+        // A totem about to fall has to be rebuilt from nothing.
+        TotemState totem = waiting ? TotemState.EMPTY : totems.get(target);
+        if (supplies == null) {
+            return new Step(Action.BANK, target, 0);
+        }
+        int buildLog = totem.built() ? 0 : 1;
+        int needed = 4 - totem.decorations;
+        int carried = Gear.decorations(inventory, supplies.tier, fletching);
+        int toFletch = supplies.method == ValeMasterConfig.Method.FLETCH ? Math.max(0, needed - carried) : 0;
+        int logs = Gear.count(inventory, supplies.tier.logId);
+        int cost = supplies.decoration.logs;
+        if (logs + basket < buildLog + cost * toFletch
+                || supplies.method == ValeMasterConfig.Method.PREMADE && carried < needed) {
+            return new Step(Action.BANK, target, 0);
+        }
+        // Logs in the basket can be neither built with nor fletched, so they come out on the way there.
+        if (logs < buildLog + cost * toFletch) {
+            return new Step(Action.EMPTY_BASKET, target, 0);
+        }
+
+        int ahead = 0;
+        if (supplies.method == ValeMasterConfig.Method.FLETCH) {
+            // A totem takes a log to build and four decorations. Making up to four a totem for as many as the
+            // supplies cover costs none of them, as long as the build logs are left alone.
+            int spent = (totem.built() ? 1 : 0) + cost * totem.decorations;
+            int covered = (logs + basket + cost * carried + spent) / (1 + 4 * cost);
+            ahead = Math.min(4 * covered - totem.decorations - carried - toFletch, (logs - buildLog) / cost - toFletch);
+            ahead = Math.max(0, ahead);
+        }
+
+        Action action;
+        if (waiting) {
+            boolean there = target.location.distanceTo(player) <= AT_SITE;
+            action = there && toFletch + ahead > 0 ? Action.FLETCH : Action.WAIT;
+        } else if (!totem.built()) {
+            action = Action.BUILD;
+        } else if (totem.carved() < 3) {
+            action = Action.CARVE;
+        } else {
+            action = toFletch > 0 ? Action.FLETCH : Action.DECORATE;
+        }
+        Step step = new Step(action, target, toFletch, ahead);
+        int totemsWorth = Gear.HALF_LOOP;
+        step.topUp = waiting
+                && (supplies.method == ValeMasterConfig.Method.PREMADE
+                        ? carried < 4 * totemsWorth || logs + basket < totemsWorth
+                        : logs + basket + cost * carried < (1 + 4 * cost) * totemsWorth);
+        return step;
+    }
+
+    /**
+     * Adds any stringing to a step: the next totem's four, and only once nothing it needs is left to fletch, so
+     * that the player is not swapping between knife and spool for every bow.
+     *
+     * @param strings bow strings on a carried spool
+     */
+    static Step string(
+            Step step, TotemState totem, Tier tier, WorldPoint player, Map<Integer, Integer> inventory, int strings) {
+        if (step.toFletch > 0
+                || step.site == null
+                || step.action == Action.BANK
+                || step.action == Action.EMPTY_BASKET
+                || step.action == Action.COLLECT) {
+            return step;
+        }
+        boolean waiting = step.action == Action.WAIT || !totem.pending();
+        int needed = waiting ? 4 : 4 - totem.decorations;
+        int strung = tier.strung().stream()
+                .mapToInt(d -> Gear.count(inventory, d.id))
+                .sum();
+        int unstrung = tier.unstrung().stream()
+                .mapToInt(d -> Gear.count(inventory, d.id))
+                .sum();
+        int count = Math.max(0, Math.min(Math.min(unstrung, needed - strung), strings));
+        if (count == 0) {
+            return step;
+        }
+        // Waiting at the site is as good a time as any.
+        Action action = waiting && step.site.location.distanceTo(player) <= AT_SITE ? Action.STRING : step.action;
+        Step result = new Step(action, step.site, step.toFletch, step.spare);
+        result.topUp = step.topUp;
+        result.stringing = count;
+        return result;
+    }
+
+    /**
+     * The next move when stocking up at an open bank with a basket: take logs, fill the basket from the
+     * inventory, and repeat until both are full. Null once they are, or the bank has run out.
+     */
+    static Action loading(int inventoryLogs, int basketLogs, int freeSlots, int bankLogs) {
+        if (basketLogs < Basket.CAPACITY && inventoryLogs > 0) {
+            return Action.FILL_BASKET;
+        }
+        return freeSlots > 0 && bankLogs > 0 ? Action.WITHDRAW_LOGS : null;
+    }
+
+    private static boolean collectable(TotemState totem, int collectAt) {
+        return collectAt > 0 && totem.offerings >= collectAt;
+    }
+}

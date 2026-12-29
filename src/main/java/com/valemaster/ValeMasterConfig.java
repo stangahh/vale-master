@@ -1,0 +1,156 @@
+package com.valemaster;
+
+import java.awt.Color;
+import net.runelite.client.config.Alpha;
+import net.runelite.client.config.Config;
+import net.runelite.client.config.ConfigGroup;
+import net.runelite.client.config.ConfigItem;
+
+@ConfigGroup(ValeMasterConfig.GROUP)
+public interface ValeMasterConfig extends Config {
+    String GROUP = "valemaster";
+
+    enum Method {
+        AUTO("Premade, then fletch"),
+        PREMADE("Only premade"),
+        FLETCH("Only fletch");
+
+        private final String label;
+
+        Method(String label) {
+            this.label = label;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    enum FletchFor {
+        FASTEST_XP("Fastest XP"),
+        FEWEST_LOGS("Fewest logs");
+
+        private final String label;
+
+        FletchFor(String label) {
+            this.label = label;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    enum Outfit {
+        AUTO,
+        RUN_ENERGY,
+        CONSTRUCTION
+    }
+
+    enum LogChoice {
+        AUTO,
+        OAK,
+        WILLOW,
+        MAPLE,
+        YEW,
+        MAGIC,
+        REDWOOD
+    }
+
+    @ConfigItem(keyName = "logs", name = "Logs", description = "Auto uses the best you own and can use", position = 0)
+    default LogChoice logs() {
+        return LogChoice.AUTO;
+    }
+
+    @ConfigItem(
+            keyName = "method",
+            name = "Decorations",
+            description = "Bring them ready made, or fletch them between totems",
+            position = 1)
+    default ValeMasterConfig.Method method() {
+        return ValeMasterConfig.Method.AUTO;
+    }
+
+    @ConfigItem(
+            keyName = "fletchFor",
+            name = "Fletch for",
+            description = "Fastest XP fletches shields, at two logs each. Fewest logs fletches longbows or hiking"
+                    + " staves. Offerings are the same either way",
+            position = 2)
+    default ValeMasterConfig.FletchFor fletchFor() {
+        return ValeMasterConfig.FletchFor.FASTEST_XP;
+    }
+
+    @ConfigItem(
+            keyName = "outfit",
+            name = "Outfit",
+            description = "Auto favours Graceful below 65 Agility, Carpenter's from 65",
+            position = 3)
+    default ValeMasterConfig.Outfit outfit() {
+        return ValeMasterConfig.Outfit.AUTO;
+    }
+
+    @ConfigItem(
+            keyName = "filterBank",
+            hidden = true,
+            name = "Filter bank",
+            description = "In the valley, show only your loadout when the bank opens",
+            position = 4)
+    default boolean filterBank() {
+        return true;
+    }
+
+    @ConfigItem(
+            keyName = "shortestPath",
+            name = "Shortest Path directions",
+            description = "Draw the way to the next stop, worked out by the Shortest Path plugin and in its colour",
+            position = 5)
+    default boolean shortestPath() {
+        return true;
+    }
+
+    @ConfigItem(
+            keyName = "collectAt",
+            name = "Collect offerings at",
+            description = "Suggest picking up a pile of at least this many; 0 never",
+            position = 6)
+    default int collectAt() {
+        return 500;
+    }
+
+    @ConfigItem(
+            keyName = "trailExtra",
+            name = "Ent trail detour",
+            description = "Most extra walking, in tiles, that ent trail flowers may add; 0 turns trails off",
+            position = 7)
+    default int trailDetour() {
+        return 7;
+    }
+
+    @ConfigItem(
+            keyName = "showOfferings",
+            name = "Show offerings",
+            description = "Count the offerings waiting at each site, in a panel and on the piles",
+            position = 8)
+    default boolean showOfferings() {
+        return true;
+    }
+
+    @Alpha
+    @ConfigItem(keyName = "color", name = "Highlight colour", description = "Colour of the next step", position = 9)
+    default Color color() {
+        return Color.CYAN;
+    }
+
+    @ConfigItem(
+            keyName = "debugLogging",
+            hidden = true,
+            name = "Debug logging",
+            description = "Log your actions and totem state to the client log, for bug reports",
+            position = 10)
+    default boolean debugLogging() {
+        return false;
+    }
+}

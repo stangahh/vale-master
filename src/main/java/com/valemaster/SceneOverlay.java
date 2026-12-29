@@ -1,0 +1,159 @@
+package com.valemaster;
+
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Graphics2D;
+import java.awt.Shape;
+import java.util.List;
+import javax.inject.Inject;
+import net.runelite.api.Animation;
+import net.runelite.api.Client;
+import net.runelite.api.DynamicObject;
+import net.runelite.api.GameObject;
+import net.runelite.api.NPC;
+import net.runelite.api.Perspective;
+import net.runelite.api.Player;
+import net.runelite.api.WorldView;
+import net.runelite.api.coords.LocalPoint;
+import net.runelite.api.coords.WorldPoint;
+import net.runelite.client.ui.overlay.Overlay;
+import net.runelite.client.ui.overlay.OverlayLayer;
+import net.runelite.client.ui.overlay.OverlayPosition;
+import net.runelite.client.ui.overlay.OverlayUtil;
+
+/** Outlines the next thing to click in the world. */
+class SceneOverlay extends Overlay {
+    private static final List<Integer> UNUSED_TRAIL_ANIMATIONS = List.of(12344, 12345);
+
+    @Inject
+    private Client client;
+
+    @Inject
+    private ValeMasterPlugin plugin;
+
+    @Inject
+    private ValeMasterConfig config;
+
+    SceneOverlay() {
+        setPosition(OverlayPosition.DYNAMIC);
+        // Below the interfaces, so the bank and other windows cover these.
+        setLayer(OverlayLayer.ABOVE_SCENE);
+    }
+
+    @Override
+    public Dimension render(Graphics2D graphics) {
+        Planner.Step step = plugin.step;
+        if (!plugin.inValley || step == null) {
+            return null;
+        }
+        if (step.action == Planner.Action.BANK || step.action == Planner.Action.WITHDRAW_LOGS && !plugin.bankOpen()) {
+            plugin.bankObjects.forEach(object -> outline(graphics, object.getConvexHull(), "Bank", object));
+            for (NPC npc : plugin.bankers) {
+                if (npc.getConvexHull() != null) {
+                    OverlayUtil.renderPolygon(graphics, npc.getConvexHull(), config.color());
+                }
+            }
+        } else if (step.site != null) {
+            boolean collect = step.action == Planner.Action.COLLECT;
+            GameObject object = (collect ? plugin.offeringObjects : plugin.totemObjects).get(step.site);
+            if (object != null) {
+                String label = step.action.name().charAt(0)
+                        + step.action.name().substring(1).toLowerCase();
+                outline(graphics, object.getConvexHull(), label, object);
+            }
+        }
+        Player player = client.getLocalPlayer();
+        if (plugin.cue == Planner.Cue.FLETCH_NOW && player != null) {
+            String prompt = plugin.step.stringing > 0 ? "String now" : "Fletch now";
+            net.runelite.api.Point above =
+                    player.getCanvasTextLocation(graphics, prompt, player.getLogicalHeight() + 40);
+            if (above != null) {
+                OverlayUtil.renderTextLocation(graphics, above, prompt, Color.GREEN);
+            }
+        }
+        List<WorldPoint> flowers = plugin.trailRoute.remaining();
+        route(graphics);
+        for (int i = 0; i < flowers.size(); i++) {
+            for (GameObject trail : plugin.entTrails) {
+                if (trail.getWorldLocation().equals(flowers.get(i)) && trail.getCanvasTilePoly() != null) {
+                    // Numbered from 1 for the first of the pair, even once it has been stepped on.
+                    String label = "Flower " + (3 - flowers.size() + i);
+                    int extra = plugin.trailCompare.extra();
+                    if (i == 0 && extra > 0) {
+                        label += " (+" + extra + " tiles)";
+                    }
+                    OverlayUtil.renderPolygon(graphics, trail.getCanvasTilePoly(), config.color());
+                    outlineText(graphics, trail, label);
+                }
+            }
+        }
+        if (config.showOfferings()) {
+            plugin.offeringObjects.forEach((site, pile) -> {
+                TotemState totem = plugin.totems.get(site);
+                if (totem != null && totem.offerings > 0) {
+                    String count = String.format("%,d", totem.offerings);
+                    net.runelite.api.Point point = pile.getCanvasTextLocation(graphics, count, 60);
+                    if (point != null) {
+                        OverlayUtil.renderTextLocation(graphics, point, count, Color.YELLOW);
+                    }
+                }
+            });
+        }
+        return null;
+    }
+
+    private void outline(Graphics2D graphics, Shape shape, String label, GameObject object) {
+        if (shape == null) {
+            return;
+        }
+        OverlayUtil.renderPolygon(graphics, shape, config.color());
+        net.runelite.api.Point point = object.getCanvasTextLocation(graphics, label, 0);
+        if (point != null) {
+            OverlayUtil.renderTextLocation(graphics, point, label, config.color());
+        }
+    }
+
+    private void outlineText(Graphics2D graphics, GameObject object, String label) {
+        net.runelite.api.Point point = object.getCanvasTextLocation(graphics, label, 0);
+        if (point != null) {
+            OverlayUtil.renderTextLocation(graphics, point, label, config.color());
+        }
+    }
+
+    /** The line to the next stop, by way of any flowers worth stepping on. */
+    private void route(Graphics2D graphics) {
+        Player player = client.getLocalPlayer();
+        WorldView view = client.getTopLevelWorldView();
+        if (player == null || view == null) {
+            return;
+        }
+        List<WorldPoint> path = plugin.trailCompare.ahead(player.getWorldLocation());
+        graphics.setColor(plugin.routeColor());
+        graphics.setStroke(new BasicStroke(3));
+        boolean ground = plugin.routeDrawn("drawTiles");
+        net.runelite.api.Point last = null;
+        for (int i = 0; i < path.size(); i++) {
+            LocalPoint local = LocalPoint.fromWorld(view, path.get(i));
+            net.runelite.api.Point point =
+                    local == null ? null : Perspective.localToCanvas(client, local, view.getPlane());
+            if (ground) {
+                MapRouteOverlay.join(graphics, path, i, last, point);
+            }
+            String use = plugin.trailCompare.jumpFrom(path.get(i));
+            if (use != null && point != null) {
+                OverlayUtil.renderTextLocation(graphics, point, use, Color.WHITE);
+                graphics.setColor(plugin.routeColor());
+            }
+            last = point;
+        }
+    }
+
+    static boolean unused(GameObject trail) {
+        if (!(trail.getRenderable() instanceof DynamicObject)) {
+            return false;
+        }
+        Animation animation = ((DynamicObject) trail.getRenderable()).getAnimation();
+        return animation != null && UNUSED_TRAIL_ANIMATIONS.contains(animation.getId());
+    }
+}

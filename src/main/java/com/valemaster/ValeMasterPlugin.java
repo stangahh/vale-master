@@ -1,0 +1,903 @@
+package com.valemaster;
+
+import com.google.inject.Provides;
+import java.awt.Color;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
+import javax.inject.Inject;
+import net.runelite.api.ChatMessageType;
+import net.runelite.api.Client;
+import net.runelite.api.GameObject;
+import net.runelite.api.GameState;
+import net.runelite.api.Item;
+import net.runelite.api.ItemContainer;
+import net.runelite.api.NPC;
+import net.runelite.api.NPCComposition;
+import net.runelite.api.ObjectComposition;
+import net.runelite.api.Player;
+import net.runelite.api.Skill;
+import net.runelite.api.Tile;
+import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.events.ChatMessage;
+import net.runelite.api.events.GameObjectDespawned;
+import net.runelite.api.events.GameObjectSpawned;
+import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.GameTick;
+import net.runelite.api.events.ItemContainerChanged;
+import net.runelite.api.events.MenuOptionClicked;
+import net.runelite.api.events.NpcDespawned;
+import net.runelite.api.events.NpcSpawned;
+import net.runelite.api.events.VarbitChanged;
+import net.runelite.api.events.WidgetLoaded;
+import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.gameval.ItemID;
+import net.runelite.api.gameval.VarbitID;
+import net.runelite.api.widgets.Widget;
+import net.runelite.client.callback.ClientThread;
+import net.runelite.client.config.ConfigManager;
+import net.runelite.client.eventbus.EventBus;
+import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.PluginMessage;
+import net.runelite.client.events.RuneScapeProfileChanged;
+import net.runelite.client.game.ItemManager;
+import net.runelite.client.plugins.Plugin;
+import net.runelite.client.plugins.PluginDependency;
+import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.plugins.PluginManager;
+import net.runelite.client.plugins.banktags.BankTagsPlugin;
+import net.runelite.client.plugins.banktags.BankTagsService;
+import net.runelite.client.plugins.banktags.TagManager;
+import net.runelite.client.plugins.banktags.tabs.Layout;
+import net.runelite.client.plugins.banktags.tabs.LayoutManager;
+import net.runelite.client.ui.overlay.OverlayManager;
+import net.runelite.client.util.Text;
+
+@PluginDescriptor(
+        name = "Vale Master",
+        description = "Guides each step of the Vale Totems minigame",
+        tags = {"vale", "totems", "fletching", "varlamore", "minigame", "guide"})
+@PluginDependency(BankTagsPlugin.class)
+public class ValeMasterPlugin extends Plugin {
+    private static final String BANK_TAG = "valemaster";
+    private static final List<WorldPoint> BANKS = List.of(new WorldPoint(1417, 3353, 0), new WorldPoint(1386, 3308, 0));
+    private static final int ARRIVED = 6;
+    /** Ents move between sites this often. */
+    private static final int VISIT_TICKS = 80;
+
+    private static final Set<String> USES_LOGS = Set.of("Use", "Make", "Build", "Decorate", "Drop");
+    /** Tiles a teleport item must save over walking: less is not worth a charge and the clicks. */
+    private static final int TELEPORT_SAVES = 30;
+
+    /** Settings for this plugin's routes only: what is carried, with no detour to fetch anything. */
+    private static final Map<String, Object> PATH_SETTINGS = Map.of(
+            "useTeleportationItems",
+            "Inventory",
+            "includeBankPath",
+            false,
+            "useFairyRings",
+            false,
+            "costConsumableTeleportationItems",
+            TELEPORT_SAVES,
+            "costNonConsumableTeleportationItems",
+            TELEPORT_SAVES,
+            "costQuetzalWhistle",
+            TELEPORT_SAVES);
+
+    @Inject
+    private Client client;
+
+    @Inject
+    private ClientThread clientThread;
+
+    @Inject
+    private ValeMasterConfig config;
+
+    @Inject
+    private ItemManager itemManager;
+
+    @Inject
+    private OverlayManager overlayManager;
+
+    @Inject
+    private PluginManager pluginManager;
+
+    @Inject
+    private EventBus eventBus;
+
+    @Inject
+    private TagManager tagManager;
+
+    @Inject
+    private BankTagsService bankTagsService;
+
+    @Inject
+    private Tracker tracker;
+
+    @Inject
+    private BankButton bankButton;
+
+    @Inject
+    private LayoutManager layoutManager;
+
+    @Inject
+    private ConfigManager configManager;
+
+    @Inject
+    private SceneOverlay sceneOverlay;
+
+    @Inject
+    private DialogOverlay dialogOverlay;
+
+    @Inject
+    private ItemHighlightOverlay itemOverlay;
+
+    @Inject
+    private PanelOverlay panelOverlay;
+
+    @Inject
+    private OfferingsOverlay offeringsOverlay;
+
+    @Inject
+    private MapRouteOverlay mapRouteOverlay;
+
+    final Map<Site, GameObject> totemObjects = new EnumMap<>(Site.class);
+    final Map<Site, GameObject> offeringObjects = new EnumMap<>(Site.class);
+    final Set<GameObject> entTrails = new LinkedHashSet<>();
+    final Set<GameObject> bankObjects = new LinkedHashSet<>();
+    final Set<NPC> bankers = new LinkedHashSet<>();
+
+    /** Items in the bank filter. */
+    final Set<Integer> loadout = new LinkedHashSet<>();
+    /** What to take from the bank, and how many. */
+    final Map<Integer, Integer> withdraw = new LinkedHashMap<>();
+    /** Inventory items the current step uses. */
+    final Set<Integer> useItems = new LinkedHashSet<>();
+
+    final Basket basket = new Basket();
+    /** Bank positions of the loadout; -1 is empty. */
+    int[] layout = new int[0];
+
+    private int[] shownLayout = new int[0];
+
+    Map<Site, TotemState> totems = new EnumMap<>(Site.class);
+    Planner.Step step;
+    Planner.Cue cue = Planner.Cue.NONE;
+    final TrailRoute trailRoute = new TrailRoute();
+    Gear.Supplies supplies;
+    boolean inValley;
+    boolean bankSeen;
+    boolean carriesBasket;
+    boolean shortestPathMissing;
+
+    private final Map<Integer, Integer> bank = new HashMap<>();
+    private Site last;
+    /** The tick ents last visited, or 0 if none has been seen. */
+    private int visitedAt;
+    /** Set from opening the bank until the basket is stocked or the player walks off. */
+    private boolean stocking;
+
+    private WorldPoint previous;
+    private int animatedAt;
+    /** Whether Shortest Path is holding this plugin's route settings. */
+    private boolean overridden;
+
+    final TrailCompare trailCompare = new TrailCompare();
+
+    @Provides
+    ValeMasterConfig provideConfig(ConfigManager configManager) {
+        return configManager.getConfig(ValeMasterConfig.class);
+    }
+
+    @Override
+    protected void startUp() {
+        overlayManager.add(sceneOverlay);
+        overlayManager.add(dialogOverlay);
+        overlayManager.add(itemOverlay);
+        overlayManager.add(panelOverlay);
+        overlayManager.add(offeringsOverlay);
+        overlayManager.add(mapRouteOverlay);
+        tagManager.registerTag(BANK_TAG, id -> loadout.contains(itemManager.canonicalize(id)));
+        clientThread.invokeLater(() -> {
+            loadBasket();
+            scanScene();
+            // The bank may already be open when the plugin starts.
+            openBank();
+        });
+    }
+
+    @Override
+    protected void shutDown() {
+        overlayManager.remove(sceneOverlay);
+        overlayManager.remove(dialogOverlay);
+        overlayManager.remove(itemOverlay);
+        overlayManager.remove(panelOverlay);
+        overlayManager.remove(offeringsOverlay);
+        overlayManager.remove(mapRouteOverlay);
+        // Not deferred: a reloaded copy registers the same tag straight after this.
+        tagManager.unregisterTag(BANK_TAG);
+        clientThread.invokeLater(() -> {
+            closeBankFilter();
+            layoutManager.removeLayout(BANK_TAG);
+            bankButton.remove();
+            releaseShortestPath();
+        });
+        clearScene();
+        step = null;
+        inValley = false;
+    }
+
+    @Subscribe
+    public void onGameTick(GameTick tick) {
+        Player player = client.getLocalPlayer();
+        WorldPoint here = player == null ? null : player.getWorldLocation();
+        inValley = inValley();
+        boolean moving = here != null && !here.equals(previous);
+        previous = here;
+        // Fletching restarts its animation for each item, so allow for the gaps.
+        if (player != null && player.getAnimation() != -1) {
+            animatedAt = client.getTickCount();
+        }
+        boolean busy = client.getTickCount() - animatedAt <= 2;
+        Map<Integer, Integer> carried = items(InventoryID.INV);
+        items(InventoryID.WORN).forEach((id, quantity) -> carried.merge(id, quantity, Integer::sum));
+        tracker.tick(inValley, carried);
+        if (basket.update(client.getTickCount(), items(InventoryID.INV), bankSeen ? bank : null, freeSlots() > 0)) {
+            saveBasket();
+        }
+        if (!inValley) {
+            step = null;
+            releaseShortestPath();
+            return;
+        }
+        update(here, carried);
+        cue = Planner.cue(step, here, moving, busy);
+        updateUseItems();
+        if (filtering() && !Arrays.equals(layout, shownLayout)) {
+            openBankFilter();
+        }
+        bankButton.show(filtering());
+    }
+
+    private boolean inValley() {
+        Player player = client.getLocalPlayer();
+        if (player == null) {
+            return false;
+        }
+        WorldPoint point = player.getWorldLocation();
+        return point.getX() >= 1320 && point.getX() <= 1505 && point.getY() >= 3255 && point.getY() <= 3400;
+    }
+
+    private void update(WorldPoint here, Map<Integer, Integer> carried) {
+        Map<Site, TotemState> states = new EnumMap<>(Site.class);
+        for (Site site : Site.values()) {
+            states.put(site, TotemState.read(site, client::getVarbitValue));
+            // Every visit wears the totems down together.
+            TotemState before = totems.get(site);
+            if (before != null && before.durability > states.get(site).durability) {
+                visitedAt = client.getTickCount();
+            }
+        }
+        totems = states;
+
+        int fletching = client.getBoostedSkillLevel(Skill.FLETCHING);
+        Map<Integer, Integer> owned = new HashMap<>(carried);
+        bank.forEach((id, quantity) -> owned.merge(id, quantity, Integer::sum));
+        Tier only = config.logs() == ValeMasterConfig.LogChoice.AUTO
+                ? null
+                : Tier.valueOf(config.logs().name());
+        Gear.Supplies best = Gear.supplies(owned, fletching, config.method(), only, config.fletchFor());
+        Map<Integer, Integer> withBasket = new HashMap<>(carried);
+        for (Tier tier : Tier.values()) {
+            if (basket.count(tier.logId) > 0) {
+                withBasket.merge(tier.logId, basket.count(tier.logId), Integer::sum);
+                owned.merge(tier.logId, basket.count(tier.logId), Integer::sum);
+            }
+        }
+        Gear.Supplies inHand = Gear.supplies(withBasket, fletching, config.method(), only, config.fletchFor());
+        if (inHand == null) {
+            Gear.Supplies rest = Gear.leftovers(withBasket, fletching, only, config.fletchFor());
+            boolean enough = rest != null
+                    && Planner.next(totems, last, here, rest, carried, fletching, 0, basket.count(rest.tier.logId))
+                                    .action
+                            != Planner.Action.BANK;
+            inHand = enough ? rest : null;
+        }
+        supplies = inHand != null ? inHand : best;
+
+        step = Planner.next(
+                totems,
+                last,
+                here,
+                supplies,
+                carried,
+                fletching,
+                config.collectAt(),
+                supplies == null ? 0 : basket.count(supplies.tier.logId));
+        if (supplies != null && step.site != null) {
+            boolean spool = Gear.has(carried, ItemID.BOWSTRING_SPOOL);
+            int strings = spool ? client.getVarbitValue(VarbitID.BOWSTRING_SPOOL_CHARGES) : 0;
+            step = Planner.string(step, totems.get(step.site), supplies.tier, here, items(InventoryID.INV), strings);
+        }
+        updateLoadout(owned, carried, fletching);
+        guideLoading();
+        checkBasketBeforeBanking();
+        WorldPoint target = target(here);
+        routeTrails(here, target);
+        if (!config.shortestPath()) {
+            releaseShortestPath();
+        }
+        shortestPathMissing = config.shortestPath() && !shortestPathEnabled();
+        List<WorldPoint> flowers = config.shortestPath() ? trailRoute.remaining() : List.of();
+        // Shortest Path is given every bank, as only it knows which is quickest to reach.
+        Object destination = !config.shortestPath() || target == null && flowers.isEmpty()
+                ? null
+                : step.action == Planner.Action.BANK
+                        ? Set.copyOf(BANKS)
+                        : step.site == null ? null : step.site.location;
+        List<Map<String, Object>> queries = trailCompare.update(flowers, destination, here);
+        if (!queries.isEmpty()) {
+            // Settings alone, with no target, so that Shortest Path draws nothing of its own.
+            overridden = true;
+            eventBus.post(new PluginMessage("shortestpath", "path", Map.of("config", PATH_SETTINGS)));
+        }
+        for (Map<String, Object> query : queries) {
+            eventBus.post(new PluginMessage("shortestpath", "query", query));
+        }
+        // Flowers are picked by straight line, then checked against the real walk.
+        if (trailCompare.extra() > config.trailDetour()) {
+            trailRoute.reject();
+        }
+
+        if (tracker.enabled()) {
+            StringBuilder description = new StringBuilder("step ").append(step);
+            if (supplies != null) {
+                description.append(' ').append(supplies.tier).append(' ').append(supplies.method);
+            }
+            if (step.site != null) {
+                description.append(" [").append(totems.get(step.site)).append(']');
+            }
+            tracker.step(description.toString());
+        }
+    }
+
+    /** A basket that may still hold logs is worth emptying before walking back for more. */
+    private void checkBasketBeforeBanking() {
+        if (step.action == Planner.Action.BANK && carriesBasket && !basket.known() && !bankOpen() && freeSlots() > 0) {
+            step = new Planner.Step(Planner.Action.EMPTY_BASKET, step.site, 0);
+        }
+    }
+
+    /**
+     * Replaces the step while the basket is being stocked. The basket cannot be filled with the bank open, so
+     * this carries on with it closed.
+     */
+    private void guideLoading() {
+        Player player = client.getLocalPlayer();
+        stocking = (stocking || bankOpen()) && player != null && nearBank(player.getWorldLocation());
+        if (!stocking || supplies == null || supplies.method != ValeMasterConfig.Method.FLETCH || !carriesBasket) {
+            return;
+        }
+        int logId = supplies.tier.logId;
+        // The rest of the gear comes first, as it takes up slots. Premade decorations wait until the basket is
+        // full, or filling it would take a trip for every slot they left over.
+        Set<Integer> decorations =
+                supplies.tier.decorations.stream().map(d -> d.id).collect(Collectors.toSet());
+        if (withdraw.keySet().stream().anyMatch(id -> id != logId && !decorations.contains(id))) {
+            return;
+        }
+        boolean basketFull = basket.total() >= Basket.CAPACITY;
+        if (basketFull && withdraw.keySet().stream().anyMatch(decorations::contains)) {
+            stocking = false;
+            return;
+        }
+        Planner.Action action = Planner.loading(
+                Gear.count(items(InventoryID.INV), logId), basket.total(), freeSlots(), Gear.count(bank, logId));
+        if (action != null) {
+            step = new Planner.Step(action, null, 0);
+        } else {
+            stocking = false;
+        }
+    }
+
+    boolean bankOpen() {
+        Widget window = client.getWidget(InterfaceID.Bankmain.UNIVERSE);
+        return window != null && !window.isHidden();
+    }
+
+    private int freeSlots() {
+        ItemContainer inventory = client.getItemContainer(InventoryID.INV);
+        return inventory == null
+                ? 28
+                : 28
+                        - (int) Arrays.stream(inventory.getItems())
+                                .filter(item -> item.getId() > 0)
+                                .count();
+    }
+
+    @Subscribe
+    public void onPluginMessage(PluginMessage event) {
+        if (event.getNamespace().equals("shortestpath") && event.getName().equals("result")) {
+            trailCompare.result(event.getData());
+            tracker.log("trail compare " + event.getData().get("id") + " reason="
+                    + event.getData().get("reason") + " extra=" + trailCompare.extra()
+                    + " teleport=" + (trailCompare.uses("whistle") || trailCompare.uses("pendant")));
+        }
+    }
+
+    /** Trails are worth it on the way to a totem, not on the way to the bank or a pile. */
+    private void routeTrails(WorldPoint here, WorldPoint target) {
+        Set<WorldPoint> unused = entTrails.stream()
+                .filter(SceneOverlay::unused)
+                .map(GameObject::getWorldLocation)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        tracker.trails(unused);
+        // Nothing at a bank should pull the player away from stocking up.
+        boolean toTotem = step.action != Planner.Action.BANK
+                && step.action != Planner.Action.COLLECT
+                && !stocking
+                && !bankOpen()
+                && !nearBank(here);
+        // Keep going for a started pair even when the second flower is right beside the totem.
+        if (!toTotem
+                || step.site == null
+                || target == null && trailRoute.remaining().size() != 1) {
+            trailRoute.clear();
+            return;
+        }
+        trailRoute.update(unused, here, step.site.location, config.trailDetour());
+    }
+
+    /** Roughly how long the totem stands, or -1 until a visit has been seen to time it from. */
+    int secondsLeft(Site site) {
+        TotemState totem = totems.get(site);
+        if (visitedAt == 0 || totem.durability < 1) {
+            return -1;
+        }
+        int untilVisit = VISIT_TICKS - (client.getTickCount() - visitedAt) % VISIT_TICKS;
+        return (int) Math.round(((totem.durability - 1) * VISIT_TICKS + untilVisit) * 0.6);
+    }
+
+    private void updateLoadout(Map<Integer, Integer> owned, Map<Integer, Integer> carried, int fletching) {
+        Map<String, Integer> byName = new HashMap<>();
+        owned.keySet()
+                .forEach(id -> byName.put(itemManager.getItemComposition(id).getName(), id));
+        Set<Integer> equipment =
+                Gear.equipment(owned, byName, client.getRealSkillLevel(Skill.AGILITY), config.outfit());
+
+        // The spool earns its slot only when bows are being made, and only with strings on it.
+        if (supplies != null
+                && supplies.tier.unstrung().contains(supplies.decoration)
+                && Gear.has(owned, ItemID.BOWSTRING_SPOOL)
+                && client.getVarbitValue(VarbitID.BOWSTRING_SPOOL_CHARGES) > 0) {
+            equipment.add(ItemID.BOWSTRING_SPOOL);
+        }
+
+        List<int[]> worn = new ArrayList<>();
+        List<Integer> slots = new ArrayList<>();
+        carriesBasket = false;
+        for (int id : equipment) {
+            String name = itemManager.getItemComposition(id).getName();
+            int position = BankLayout.wornPosition(id, name);
+            if (position >= 0) {
+                worn.add(new int[] {position, id});
+            } else {
+                slots.add(id);
+            }
+            if (name.endsWith("basket")) {
+                carriesBasket = carried.containsKey(id);
+            }
+        }
+
+        // Basket first, so that the knife sits beside the logs it is used on.
+        slots.sort(Comparator.comparingInt(id -> isBasket(id) ? 0 : 1));
+
+        loadout.clear();
+        withdraw.clear();
+        for (int id : equipment) {
+            if (!carried.containsKey(id) && bank.containsKey(id)) {
+                withdraw.put(id, 1);
+            }
+        }
+        if (supplies != null) {
+            addSupplies(slots, equipment, carried, fletching);
+        }
+        layout = BankLayout.of(worn, slots);
+        for (int id : layout) {
+            if (id > 0) {
+                loadout.add(id);
+            }
+        }
+    }
+
+    private void addSupplies(
+            List<Integer> slots, Set<Integer> equipment, Map<Integer, Integer> carried, int fletching) {
+        int logId = supplies.tier.logId;
+        boolean basketOwned = equipment.stream()
+                .anyMatch(id -> itemManager.getItemComposition(id).getName().endsWith("basket"));
+        int pending = (int) totems.values().stream().filter(TotemState::pending).count();
+
+        ItemContainer inventory = client.getItemContainer(InventoryID.INV);
+        int junk = inventory == null
+                ? 0
+                : (int) Arrays.stream(inventory.getItems())
+                        .filter(item -> item.getId() > 0
+                                && item.getId() != logId
+                                && !equipment.contains(item.getId())
+                                && supplies.tier.decorations.stream().noneMatch(d -> d.id == item.getId()))
+                        .count();
+        Map<Integer, Integer> available = new HashMap<>(bank);
+        carried.forEach((id, quantity) -> available.merge(id, quantity, Integer::sum));
+        if (basket.count(logId) > 0) {
+            available.merge(logId, basket.count(logId), Integer::sum);
+        }
+        Gear.Trip trip = Gear.trip(
+                supplies,
+                // Offerings need somewhere to go once the first pile is picked up.
+                slots.size() + junk + (carried.containsKey(ItemID.ENT_TOTEMS_LOOT) ? 0 : 1),
+                basketOwned,
+                pending,
+                available,
+                fletching,
+                config.method() != ValeMasterConfig.Method.FLETCH);
+
+        trip.decorations.forEach((id, quantity) -> {
+            for (int i = 0; i < quantity; i++) {
+                slots.add(id);
+            }
+            need(id, quantity - Gear.count(carried, id));
+        });
+        for (int i = 0; i < trip.logs - trip.inBasket; i++) {
+            slots.add(logId);
+        }
+        // A basket that is all logs shows as one slot of them, so there is something to withdraw from.
+        if (trip.logs == trip.inBasket && trip.logs > 0) {
+            slots.add(logId);
+        }
+        int held = Gear.count(carried, logId) + (basketOwned ? basket.count(logId) : 0);
+        need(logId, trip.logs - held);
+    }
+
+    private void need(int id, int quantity) {
+        if (quantity > 0) {
+            withdraw.put(id, quantity);
+        }
+    }
+
+    private void updateUseItems() {
+        useItems.clear();
+        if (step.action == Planner.Action.EMPTY_BASKET || step.action == Planner.Action.FILL_BASKET) {
+            items(InventoryID.INV).keySet().stream()
+                    .filter(ValeMasterPlugin::isBasket)
+                    .forEach(useItems::add);
+        }
+        // What Shortest Path means to teleport with, under the names it gives them.
+        if (trailCompare.uses("whistle")) {
+            items(InventoryID.INV).keySet().stream()
+                    .filter(id -> id == ItemID.HG_QUETZALWHISTLE_BASIC
+                            || id == ItemID.HG_QUETZALWHISTLE_ENHANCED
+                            || id == ItemID.HG_QUETZALWHISTLE_PERFECTED
+                            || id == ItemID.HG_QUETZALWHISTLE_PERFECTED_INFINITE)
+                    .forEach(useItems::add);
+        }
+        if (trailCompare.uses("pendant of ates")) {
+            useItems.add(ItemID.PENDANT_OF_ATES);
+        }
+        // Building and decorating are clicks on the totem, so only fletching marks its items.
+        boolean prompted = cue == Planner.Cue.FLETCH_NOW;
+        if (supplies != null && step.stringing > 0 && (step.action == Planner.Action.STRING || prompted)) {
+            useItems.add(ItemID.BOWSTRING_SPOOL);
+            supplies.tier.unstrung().forEach(bow -> useItems.add(bow.id));
+        } else if (supplies != null && (step.action == Planner.Action.FLETCH || prompted)) {
+            useItems.add(supplies.tier.logId);
+            useItems.add(
+                    Gear.count(items(InventoryID.INV), ItemID.FLETCHING_KNIFE) > 0
+                            ? ItemID.FLETCHING_KNIFE
+                            : ItemID.KNIFE);
+        }
+    }
+
+    WorldPoint nearestBank(WorldPoint from) {
+        return BANKS.stream()
+                .min((a, b) -> Integer.compare(a.distanceTo(from), b.distanceTo(from)))
+                .orElseThrow();
+    }
+
+    private WorldPoint target(WorldPoint here) {
+        WorldPoint target =
+                step.action == Planner.Action.BANK ? nearestBank(here) : step.site == null ? null : step.site.location;
+        return target == null || target.distanceTo(here) <= ARRIVED ? null : target;
+    }
+
+    /** Sends a new destination to Shortest Path, or clears the one this plugin sent. */
+    /** Drops the route settings last given to Shortest Path. */
+    private void releaseShortestPath() {
+        if (overridden) {
+            overridden = false;
+            eventBus.post(new PluginMessage("shortestpath", "clear"));
+        }
+    }
+
+    /** Shortest Path's own colour, so the line looks the way it has been set to. */
+    Color routeColor() {
+        Color colour = configManager.getConfiguration("shortestpath", "colourPath", Color.class);
+        return colour == null ? Color.RED : colour;
+    }
+
+    /** Whether Shortest Path is set to draw there; it does unless turned off. */
+    boolean routeDrawn(String setting) {
+        return !"false".equals(configManager.getConfiguration("shortestpath", setting));
+    }
+
+    private boolean shortestPathEnabled() {
+        return pluginManager.getPlugins().stream()
+                .anyMatch(p -> p.getName().equals("Shortest Path") && pluginManager.isPluginEnabled(p));
+    }
+
+    private Map<Integer, Integer> items(int containerId) {
+        Map<Integer, Integer> items = new HashMap<>();
+        ItemContainer container = client.getItemContainer(containerId);
+        if (container != null) {
+            for (Item item : container.getItems()) {
+                if (item.getId() > 0 && item.getQuantity() > 0) {
+                    items.merge(item.getId(), item.getQuantity(), Integer::sum);
+                }
+            }
+        }
+        return items;
+    }
+
+    @Subscribe
+    public void onItemContainerChanged(ItemContainerChanged event) {
+        if (event.getContainerId() != InventoryID.BANK) {
+            return;
+        }
+        bank.clear();
+        for (Item item : event.getItemContainer().getItems()) {
+            // Placeholders keep an item's slot with none of it.
+            if (item.getId() > 0
+                    && item.getQuantity() > 0
+                    && itemManager.getItemComposition(item.getId()).getPlaceholderTemplateId() == -1) {
+                bank.merge(item.getId(), item.getQuantity(), Integer::sum);
+            }
+        }
+        bankSeen = true;
+    }
+
+    @Subscribe
+    public void onWidgetLoaded(WidgetLoaded event) {
+        if (event.getGroupId() == InterfaceID.BANKMAIN) {
+            // The bank's contents and the loadout are known a tick after it opens.
+            clientThread.invokeLater(this::openBank);
+        }
+    }
+
+    private void openBank() {
+        if (!inValley() || !bankOpen()) {
+            return;
+        }
+        onGameTick(new GameTick());
+        // Deferred again when clicked, as the filter cannot be changed from inside a widget's script.
+        bankButton.add(() -> clientThread.invokeLater(this::toggleBankFilter));
+        if (config.filterBank()) {
+            openBankFilter();
+        }
+        bankButton.show(filtering());
+    }
+
+    private void toggleBankFilter() {
+        boolean on = !filtering();
+        configManager.setConfiguration(ValeMasterConfig.GROUP, "filterBank", on);
+        if (on) {
+            openBankFilter();
+        } else {
+            closeBankFilter();
+        }
+        bankButton.show(filtering());
+    }
+
+    boolean filtering() {
+        return BANK_TAG.equals(bankTagsService.getActiveTag());
+    }
+
+    private void openBankFilter() {
+        if (supplies != null) {
+            shownLayout = layout.clone();
+            layoutManager.saveLayout(new Layout(BANK_TAG, shownLayout));
+            bankTagsService.openBankTag(BANK_TAG, 0);
+            tracker.log("bank filter " + loadout + " withdraw " + withdraw);
+        }
+    }
+
+    private void closeBankFilter() {
+        if (filtering()) {
+            bankTagsService.closeBankTag();
+            tracker.log("bank filter off");
+        }
+    }
+
+    @Subscribe
+    public void onVarbitChanged(VarbitChanged event) {
+        tracker.varbit(event);
+        Player player = client.getLocalPlayer();
+        int id = event.getVarbitId();
+        for (Site site : Site.values()) {
+            // Offerings and durability also change when ents visit, so only the player's own work counts.
+            if (id >= site.varbit
+                    && id <= site.varbit + 6
+                    && player != null
+                    && site.location.distanceTo(player.getWorldLocation()) <= Planner.AT_SITE) {
+                last = site;
+            }
+        }
+    }
+
+    private static boolean isBasket(int itemId) {
+        return itemId == ItemID.LOG_BASKET_CLOSED
+                || itemId == ItemID.LOG_BASKET_OPEN
+                || itemId == ItemID.FORESTRY_BASKET_CLOSED
+                || itemId == ItemID.FORESTRY_BASKET_OPEN;
+    }
+
+    private void loadBasket() {
+        basket.load(configManager.getRSProfileConfiguration(ValeMasterConfig.GROUP, "basket"));
+    }
+
+    private void saveBasket() {
+        configManager.setRSProfileConfiguration(ValeMasterConfig.GROUP, "basket", basket.save());
+        tracker.log("basket " + basket.save());
+    }
+
+    @Subscribe
+    public void onRuneScapeProfileChanged(RuneScapeProfileChanged event) {
+        loadBasket();
+    }
+
+    @Subscribe
+    public void onMenuOptionClicked(MenuOptionClicked event) {
+        // Emptying can be on the basket itself, the bank's button, or a confirmation.
+        if (isBasket(event.getItemId()) || event.getMenuOption().startsWith("Empty")) {
+            String option = event.getMenuOption();
+            basket.used(
+                    client.getTickCount(),
+                    // A forestry basket's Fill lists what to fill it with.
+                    option.startsWith("Fill") || option.equals("Log basket")
+                            ? Basket.Use.FILL
+                            : option.startsWith("Empty") ? Basket.Use.EMPTY : Basket.Use.OTHER);
+        } else if (USES_LOGS.contains(event.getMenuOption())) {
+            basket.cancel();
+        }
+        if (inValley) {
+            tracker.clicked(event);
+        }
+    }
+
+    @Subscribe
+    public void onChatMessage(ChatMessage event) {
+        ChatMessageType type = event.getType();
+        if ((type == ChatMessageType.GAMEMESSAGE || type == ChatMessageType.SPAM || type == ChatMessageType.MESBOX)
+                && basket.message(Text.removeTags(event.getMessage().replace("<br>", " ")))) {
+            saveBasket();
+        }
+        if (inValley) {
+            tracker.chat(event);
+        }
+    }
+
+    @Subscribe
+    public void onGameObjectSpawned(GameObjectSpawned event) {
+        add(event.getGameObject());
+    }
+
+    @Subscribe
+    public void onGameObjectDespawned(GameObjectDespawned event) {
+        GameObject object = event.getGameObject();
+        totemObjects.values().remove(object);
+        offeringObjects.values().remove(object);
+        entTrails.remove(object);
+        bankObjects.remove(object);
+    }
+
+    @Subscribe
+    public void onNpcSpawned(NpcSpawned event) {
+        add(event.getNpc());
+    }
+
+    @Subscribe
+    public void onNpcDespawned(NpcDespawned event) {
+        bankers.remove(event.getNpc());
+    }
+
+    @Subscribe
+    public void onGameStateChanged(GameStateChanged event) {
+        if (event.getGameState() == GameState.LOADING) {
+            clearScene();
+        } else if (event.getGameState() == GameState.LOGIN_SCREEN) {
+            // Another account may log in next.
+            bank.clear();
+            bankSeen = false;
+            last = null;
+            step = null;
+            inValley = false;
+        }
+    }
+
+    private void clearScene() {
+        totemObjects.clear();
+        offeringObjects.clear();
+        entTrails.clear();
+        bankObjects.clear();
+        bankers.clear();
+        trailRoute.clear();
+        visitedAt = 0;
+    }
+
+    /** Picks up what spawned before the plugin started. */
+    private void scanScene() {
+        if (client.getGameState() != GameState.LOGGED_IN) {
+            return;
+        }
+        for (Tile[] column : client.getTopLevelWorldView().getScene().getTiles()[0]) {
+            for (Tile tile : column) {
+                if (tile != null) {
+                    for (GameObject object : tile.getGameObjects()) {
+                        if (object != null) {
+                            add(object);
+                        }
+                    }
+                }
+            }
+        }
+        client.getTopLevelWorldView().npcs().forEach(this::add);
+    }
+
+    private void add(GameObject object) {
+        int id = object.getId();
+        for (Site site : Site.values()) {
+            if (id == site.totemObject) {
+                totemObjects.put(site, object);
+                return;
+            }
+            if (id == site.offeringsObject) {
+                offeringObjects.put(site, object);
+                return;
+            }
+        }
+        if (id == net.runelite.api.gameval.ObjectID.ENT_TOTEMS_TRAIL_PART_0
+                || id == net.runelite.api.gameval.ObjectID.ENT_TOTEMS_TRAIL_PART_1) {
+            entTrails.add(object);
+        } else if (nearBank(object.getWorldLocation())) {
+            ObjectComposition composition = client.getObjectDefinition(id);
+            if (composition.getImpostorIds() != null) {
+                composition = composition.getImpostor();
+            }
+            if (composition != null && offersBank(composition.getActions())) {
+                bankObjects.add(object);
+            }
+        }
+    }
+
+    private void add(NPC npc) {
+        NPCComposition composition = npc.getTransformedComposition();
+        if (composition != null && nearBank(npc.getWorldLocation()) && offersBank(composition.getActions())) {
+            bankers.add(npc);
+        }
+    }
+
+    private static boolean nearBank(WorldPoint point) {
+        return BANKS.stream().anyMatch(bank -> bank.distanceTo(point) <= 10);
+    }
+
+    private static boolean offersBank(String[] actions) {
+        return actions != null && new ArrayList<>(Arrays.asList(actions)).contains("Bank");
+    }
+}
