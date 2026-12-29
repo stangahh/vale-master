@@ -94,6 +94,7 @@ class Tracker {
 
     /** Adds to debug.log, first moving a full one aside so that only one older file is kept. */
     static void append(Filepath folder, List<String> lines, long maxBytes) throws IOException {
+        folder.createDirectories();
         Filepath file = folder.joinSegment("debug.log");
         if (file.exists() && file.size() >= maxBytes) {
             file.moveTo(folder.joinSegment("debug.old.log"), StandardCopyOption.REPLACE_EXISTING);

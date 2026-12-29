@@ -18,7 +18,8 @@ public class TrackerTest {
 
     @Test
     public void appendsThenRollsOverKeepingOneOldFile() throws IOException {
-        Path root = folder.getRoot().toPath();
+        // RuneLite hands out the plugin's folder without creating it
+        Path root = folder.getRoot().toPath().resolve("vale-master");
         Filepath directory = Filepath.Unchecked.getRooted(root);
         Path current = root.resolve("debug.log");
         Path old = root.resolve("debug.old.log");
