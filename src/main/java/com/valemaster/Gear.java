@@ -158,14 +158,18 @@ final class Gear {
      * small to start on and still finish the totem in front of the player.
      */
     static Supplies leftovers(
-            Map<Integer, Integer> items, int fletching, Tier only, ValeMasterConfig.FletchFor fletchFor) {
+            Map<Integer, Integer> items,
+            int fletching,
+            ValeMasterConfig.Method wanted,
+            Tier only,
+            ValeMasterConfig.FletchFor fletchFor) {
         Tier[] tiers = Tier.values();
         for (int i = tiers.length - 1; i >= 0; i--) {
             Tier tier = tiers[i];
             if (fletching < tier.level || only != null && only != tier) {
                 continue;
             }
-            if (count(items, tier.logId) > 0) {
+            if (wanted != ValeMasterConfig.Method.PREMADE && count(items, tier.logId) > 0) {
                 return new Supplies(tier, ValeMasterConfig.Method.FLETCH, tier.toFletch(fletching, fletchFor));
             }
             if (decorations(items, tier, fletching) > 0) {
@@ -173,6 +177,20 @@ final class Gear {
             }
         }
         return null;
+    }
+
+    /** Why {@link #supplies} found nothing, in words for the player. */
+    static String shortfall(Map<Integer, Integer> items, int fletching, ValeMasterConfig.Method wanted, Tier only) {
+        String wood = only == null ? "" : only.title.toLowerCase() + " ";
+        if (wanted != ValeMasterConfig.Method.PREMADE) {
+            return "Not enough " + wood + "logs";
+        }
+        for (Tier tier : Tier.values()) {
+            if ((only == null || only == tier) && decorations(items, tier, fletching) >= 4) {
+                return "You need " + (only == null ? "a log" : "a " + wood + "log") + " to build with";
+            }
+        }
+        return "You need 4 premade " + (only == null ? "items of one wood" : wood + "items");
     }
 
     static boolean has(Map<Integer, Integer> items, int... ids) {
