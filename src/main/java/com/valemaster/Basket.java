@@ -2,8 +2,10 @@ package com.valemaster;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import net.runelite.api.gameval.ItemID;
 
 /**
  * What the log or forestry basket holds. The game rarely says, so it is worked out from where logs went:
@@ -44,6 +46,18 @@ final class Basket {
 
     int total() {
         return logs.values().stream().mapToInt(Integer::intValue).sum();
+    }
+
+    static boolean isBasket(int itemId) {
+        return itemId == ItemID.LOG_BASKET_CLOSED
+                || itemId == ItemID.LOG_BASKET_OPEN
+                || itemId == ItemID.FORESTRY_BASKET_CLOSED
+                || itemId == ItemID.FORESTRY_BASKET_OPEN;
+    }
+
+    /** Logs that can be had from the basket where the player stands: none unless it is being carried. */
+    int reachable(int logId, Set<Integer> carried) {
+        return carried.stream().anyMatch(Basket::isBasket) ? count(logId) : 0;
     }
 
     void used(int tick, Use use) {

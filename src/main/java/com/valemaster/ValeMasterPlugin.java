@@ -302,15 +302,25 @@ public class ValeMasterPlugin extends Plugin {
         Map<Integer, Integer> withBasket = new HashMap<>(carried);
         for (Tier tier : Tier.values()) {
             if (basket.count(tier.logId) > 0) {
-                withBasket.merge(tier.logId, basket.count(tier.logId), Integer::sum);
                 owned.merge(tier.logId, basket.count(tier.logId), Integer::sum);
+            }
+            if (basket.reachable(tier.logId, carried.keySet()) > 0) {
+                withBasket.merge(tier.logId, basket.reachable(tier.logId, carried.keySet()), Integer::sum);
             }
         }
         Gear.Supplies inHand = Gear.supplies(withBasket, fletching, config.method(), only, config.fletchFor());
         if (inHand == null) {
             Gear.Supplies rest = Gear.leftovers(withBasket, fletching, only, config.fletchFor());
             boolean enough = rest != null
-                    && Planner.next(totems, last, here, rest, carried, fletching, 0, basket.count(rest.tier.logId))
+                    && Planner.next(
+                                            totems,
+                                            last,
+                                            here,
+                                            rest,
+                                            carried,
+                                            fletching,
+                                            0,
+                                            basket.reachable(rest.tier.logId, carried.keySet()))
                                     .action
                             != Planner.Action.BANK;
             inHand = enough ? rest : null;
@@ -325,7 +335,7 @@ public class ValeMasterPlugin extends Plugin {
                 carried,
                 fletching,
                 config.collectAt(),
-                supplies == null ? 0 : basket.count(supplies.tier.logId));
+                supplies == null ? 0 : basket.reachable(supplies.tier.logId, carried.keySet()));
         if (supplies != null && step.site != null) {
             boolean spool = Gear.has(carried, ItemID.BOWSTRING_SPOOL);
             int strings = spool ? client.getVarbitValue(VarbitID.BOWSTRING_SPOOL_CHARGES) : 0;
@@ -502,7 +512,7 @@ public class ValeMasterPlugin extends Plugin {
         }
 
         // Basket first, so that the knife sits beside the logs it is used on.
-        slots.sort(Comparator.comparingInt(id -> isBasket(id) ? 0 : 1));
+        slots.sort(Comparator.comparingInt(id -> Basket.isBasket(id) ? 0 : 1));
 
         loadout.clear();
         withdraw.clear();
@@ -579,9 +589,7 @@ public class ValeMasterPlugin extends Plugin {
     private void updateUseItems() {
         useItems.clear();
         if (step.action == Planner.Action.EMPTY_BASKET || step.action == Planner.Action.FILL_BASKET) {
-            items(InventoryID.INV).keySet().stream()
-                    .filter(ValeMasterPlugin::isBasket)
-                    .forEach(useItems::add);
+            items(InventoryID.INV).keySet().stream().filter(Basket::isBasket).forEach(useItems::add);
         }
         // What Shortest Path means to teleport with, under the names it gives them.
         if (trailCompare.uses("whistle")) {
@@ -754,13 +762,6 @@ public class ValeMasterPlugin extends Plugin {
         }
     }
 
-    private static boolean isBasket(int itemId) {
-        return itemId == ItemID.LOG_BASKET_CLOSED
-                || itemId == ItemID.LOG_BASKET_OPEN
-                || itemId == ItemID.FORESTRY_BASKET_CLOSED
-                || itemId == ItemID.FORESTRY_BASKET_OPEN;
-    }
-
     private void loadBasket() {
         basket.load(configManager.getRSProfileConfiguration(ValeMasterConfig.GROUP, "basket"));
     }
@@ -778,7 +779,7 @@ public class ValeMasterPlugin extends Plugin {
     @Subscribe
     public void onMenuOptionClicked(MenuOptionClicked event) {
         // Emptying can be on the basket itself, the bank's button, or a confirmation.
-        if (isBasket(event.getItemId()) || event.getMenuOption().startsWith("Empty")) {
+        if (Basket.isBasket(event.getItemId()) || event.getMenuOption().startsWith("Empty")) {
             String option = event.getMenuOption();
             basket.used(
                     client.getTickCount(),

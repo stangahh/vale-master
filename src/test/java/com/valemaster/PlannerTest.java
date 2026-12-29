@@ -156,6 +156,24 @@ public class PlannerTest {
     }
 
     @Test
+    public void logsInABasketLeftBehindAreNotCounted() {
+        Basket left = new Basket();
+        int logs = Tier.REDWOOD.logId;
+        left.load("known," + logs + ":28");
+        Gear.Supplies redwood = Gear.supplies(
+                Map.of(logs, 28), 99, ValeMasterConfig.Method.FLETCH, null, ValeMasterConfig.FletchFor.FEWEST_LOGS);
+
+        int without = left.reachable(logs, Set.of(ItemID.SKILLCAPE_MAX));
+        assertEquals(0, without);
+        assertEquals(Planner.Action.BANK, Planner.next(totems, null, BANK, redwood, Map.of(), 99, 0, without).action);
+
+        int with = left.reachable(logs, Set.of(ItemID.FORESTRY_BASKET_CLOSED));
+        assertEquals(28, with);
+        assertEquals(
+                Planner.Action.EMPTY_BASKET, Planner.next(totems, null, BANK, redwood, Map.of(), 99, 0, with).action);
+    }
+
+    @Test
     public void basketGainsWhatTheInventoryAndBankLose() {
         Basket tracked = new Basket();
         tracked.update(1, Map.of(ItemID.MAGIC_LOGS, 20), Map.of(ItemID.MAGIC_LOGS, 100), true);
