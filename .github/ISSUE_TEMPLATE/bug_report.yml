@@ -1,0 +1,29 @@
+name: Bug report
+description: Something in Vale Master didn't behave as you expected
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: Where you were, what the guide panel said and what the plugin highlighted. A screenshot helps a lot.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: |
+        ### Logs (optional, but they usually find the cause)
+
+        1. In RuneLite, open the Vale Master settings and turn on **Debug logging**.
+        2. Make the problem happen again.
+        3. Find `debug.log`. On Windows, paste `%USERPROFILE%\.runelite\plugin-data\vale-master` into the File Explorer address bar. On macOS or Linux, it's in `~/.runelite/plugin-data/vale-master`.
+        4. Drag the file into the box below, then turn **Debug logging** off.
+
+        It only records while you're in the Auburn Valley: your position, clicks, item changes, game messages and what the guide told you, and nothing from other plugins. This issue is public, so it's worth a skim for anything you'd rather not share, such as a player name.
+  - type: textarea
+    attributes:
+      label: Log file
