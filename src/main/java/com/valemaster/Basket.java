@@ -44,6 +44,11 @@ final class Basket {
         return logs.getOrDefault(logId, 0);
     }
 
+    /** Whether it holds logs of any other wood than this. */
+    boolean holdsOther(int logId) {
+        return total() > count(logId);
+    }
+
     int total() {
         return logs.values().stream().mapToInt(Integer::intValue).sum();
     }
@@ -95,8 +100,16 @@ final class Basket {
             }
         }
         inventory = new HashMap<>(inventoryNow);
-        bank = bankNow == null ? null : new HashMap<>(bankNow);
+        bank = bankNow == null ? null : logsIn(bankNow);
         return changed;
+    }
+
+    private static Map<Integer, Integer> logsIn(Map<Integer, Integer> items) {
+        Map<Integer, Integer> found = new HashMap<>();
+        for (Tier tier : Tier.values()) {
+            found.put(tier.logId, Gear.count(items, tier.logId));
+        }
+        return found;
     }
 
     private boolean moved(Map<Integer, Integer> inventoryNow, Map<Integer, Integer> bankNow, boolean freeSlot) {

@@ -228,7 +228,7 @@ final class Planner {
         return freeSlots > 0 && bankLogs > 0 ? Action.WITHDRAW_LOGS : null;
     }
 
-    private static boolean collectable(TotemState totem, int collectAt) {
+    static boolean collectable(TotemState totem, int collectAt) {
         return collectAt > 0 && totem.offerings >= collectAt;
     }
 }
