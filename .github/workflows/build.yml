@@ -4,8 +4,8 @@ on:
   push:
   pull_request:
   schedule:
-    # weekly, to catch RuneLite releases that break the build
-    - cron: '17 3 * * 1'
+    # daily, to catch RuneLite releases that break the build
+    - cron: '17 3 * * *'
 
 permissions:
   contents: read
