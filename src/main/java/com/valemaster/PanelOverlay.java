@@ -131,7 +131,7 @@ class PanelOverlay extends OverlayPanel {
             return "Open the bank once";
         }
         if (banking && plugin.supplies == null) {
-            return "You have no logs to use";
+            return plugin.shortfall;
         }
         if ((filling || banking && plugin.carriesBasket) && !plugin.basket.known()) {
             return "Empty your basket once so it can be counted";

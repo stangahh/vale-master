@@ -336,12 +336,39 @@ public class PlannerTest {
                                 totems,
                                 null,
                                 Site.SEVEN.location,
-                                Gear.leftovers(rest, 99, null, ValeMasterConfig.FletchFor.FEWEST_LOGS),
+                                Gear.leftovers(
+                                        rest,
+                                        99,
+                                        ValeMasterConfig.Method.AUTO,
+                                        null,
+                                        ValeMasterConfig.FletchFor.FEWEST_LOGS),
                                 rest,
                                 99,
                                 0,
                                 0)
                         .action);
+    }
+
+    @Test
+    public void onlyPremadeNeverFallsBackToFletching() {
+        ValeMasterConfig.Method premade = ValeMasterConfig.Method.PREMADE;
+        ValeMasterConfig.FletchFor fewest = ValeMasterConfig.FletchFor.FEWEST_LOGS;
+        assertNull(Gear.leftovers(Map.of(ItemID.MAPLE_LOGS, 20), 99, premade, null, fewest));
+
+        Gear.Supplies held =
+                Gear.leftovers(Map.of(ItemID.MAPLE_LOGS, 20, ItemID.OAK_SHORTBOW, 2), 99, premade, null, fewest);
+        assertEquals(Tier.OAK, held.tier);
+        assertEquals(premade, held.method);
+    }
+
+    @Test
+    public void theShortfallNamesWhatIsMissing() {
+        ValeMasterConfig.Method premade = ValeMasterConfig.Method.PREMADE;
+        Map<Integer, Integer> logs = Map.of(ItemID.MAPLE_LOGS, 3);
+        assertEquals("Not enough maple logs", Gear.shortfall(logs, 99, ValeMasterConfig.Method.AUTO, Tier.MAPLE));
+        assertEquals("You need 4 premade maple items", Gear.shortfall(logs, 99, premade, Tier.MAPLE));
+        assertEquals("You need 4 premade items of one wood", Gear.shortfall(logs, 99, premade, null));
+        assertEquals("You need a log to build with", Gear.shortfall(Map.of(ItemID.OAK_SHORTBOW, 4), 99, premade, null));
     }
 
     @Test

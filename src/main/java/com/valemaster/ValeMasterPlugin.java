@@ -175,6 +175,9 @@ public class ValeMasterPlugin extends Plugin {
     Planner.Cue cue = Planner.Cue.NONE;
     final TrailRoute trailRoute = new TrailRoute();
     Gear.Supplies supplies;
+    /** Why there are no supplies, when there are none. */
+    String shortfall;
+
     boolean inValley;
     boolean bankSeen;
     boolean carriesBasket;
@@ -310,7 +313,7 @@ public class ValeMasterPlugin extends Plugin {
         }
         Gear.Supplies inHand = Gear.supplies(withBasket, fletching, config.method(), only, config.fletchFor());
         if (inHand == null) {
-            Gear.Supplies rest = Gear.leftovers(withBasket, fletching, only, config.fletchFor());
+            Gear.Supplies rest = Gear.leftovers(withBasket, fletching, config.method(), only, config.fletchFor());
             boolean enough = rest != null
                     && Planner.next(
                                             totems,
@@ -326,6 +329,7 @@ public class ValeMasterPlugin extends Plugin {
             inHand = enough ? rest : null;
         }
         supplies = inHand != null ? inHand : best;
+        shortfall = supplies == null ? Gear.shortfall(owned, fletching, config.method(), only) : null;
 
         step = Planner.next(
                 totems,
@@ -731,7 +735,8 @@ public class ValeMasterPlugin extends Plugin {
     }
 
     private void openBankFilter() {
-        if (supplies != null && bankTagsEnabled()) {
+        // Without supplies the loadout is just the gear, which still has to replace what was shown before.
+        if (bankTagsEnabled()) {
             shownLayout = layout.clone();
             layoutManager.saveLayout(new Layout(BANK_TAG, shownLayout));
             bankTagsService.openBankTag(BANK_TAG, 0);
