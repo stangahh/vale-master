@@ -24,7 +24,9 @@ dependencies {
 }
 
 group = 'com.valemaster'
-version = '0.1.3'
+def pluginProperties = new Properties()
+file('runelite-plugin.properties').withInputStream { pluginProperties.load(it) }
+version = pluginProperties.getProperty('version')
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
