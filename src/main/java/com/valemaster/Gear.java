@@ -1,6 +1,7 @@
 package com.valemaster;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -27,6 +28,10 @@ final class Gear {
         final Tier tier;
         final ValeMasterConfig.Method method;
         final Tier.Decoration decoration;
+
+        boolean premade() {
+            return method == ValeMasterConfig.Method.PREMADE;
+        }
 
         Supplies(Tier tier, ValeMasterConfig.Method method, Tier.Decoration decoration) {
             this.tier = tier;
@@ -59,8 +64,7 @@ final class Gear {
      * Premade decorations get the inventory slots first, and logs cover the rest.
      *
      * @param otherSlots slots taken by gear and anything else
-     * @param available what is carried and banked together
-     * @param usePremade false when the player has chosen to fletch everything
+     * @param available what can be used, as {@link #available} gives it
      */
     static Trip trip(
             Supplies supplies,
@@ -68,16 +72,17 @@ final class Gear {
             boolean basket,
             int pending,
             Map<Integer, Integer> available,
-            int fletching,
-            boolean usePremade) {
-        boolean premadeOnly = supplies.method == ValeMasterConfig.Method.PREMADE;
+            int fletching) {
+        boolean premadeOnly = supplies.premade();
         int cost = supplies.decoration.logs;
-        int totems = tripSize(pending, otherSlots, basket, supplies.method, cost);
+        int ready = premadeOnly ? 4 * Site.values().length : decorations(available, supplies.tier, fletching);
+        int totems = tripSize(pending, otherSlots, basket, supplies.method, cost, ready);
         int free = SLOTS - otherSlots;
         // Each totem still needs a log to build it, however many decorations there are. With a basket one
-        // slot stays clear of decorations, or enough for a shield and a build log, to empty logs into.
+        // slot stays clear of decorations to empty logs into, or enough for a shield and a build log.
         int buildable = Math.min(totems, count(available, supplies.tier.logId));
-        int room = !usePremade ? 0 : Math.min(4 * buildable, basket ? free - (2 * cost - 1) : free);
+        int reserved = premadeOnly ? 1 : 2 * cost - 1;
+        int room = Math.max(0, Math.min(4 * buildable, basket ? free - reserved : free));
 
         Map<Integer, Integer> decorations = new LinkedHashMap<>();
         List<Tier.Decoration> most = new ArrayList<>(supplies.tier.decorations);
@@ -114,13 +119,17 @@ final class Gear {
                 .sum();
     }
 
-    /** The best tier the items can build a totem with, or null. {@code only} restricts the tier. */
+    /**
+     * The best tier the items can cover half a loop with, failing that any totem, or null. {@code only} restricts
+     * the tier.
+     */
     static Supplies supplies(
             Map<Integer, Integer> items,
             int fletching,
             ValeMasterConfig.Method wanted,
             Tier only,
             ValeMasterConfig.FletchFor fletchFor) {
+        Supplies fallback = null;
         Tier[] tiers = Tier.values();
         for (int i = tiers.length - 1; i >= 0; i--) {
             Tier tier = tiers[i];
@@ -139,18 +148,28 @@ final class Gear {
             } else if (wanted == ValeMasterConfig.Method.FLETCH ? logs >= 1 + 4 * cost : canFletch) {
                 method = ValeMasterConfig.Method.FLETCH;
             }
-            if (method == ValeMasterConfig.Method.FLETCH) {
-                return new Supplies(tier, method, tier.toFletch(fletching, fletchFor));
+            if (method == null) {
+                continue;
             }
-            if (method == ValeMasterConfig.Method.PREMADE) {
-                Tier.Decoration most = tier.decorations.stream()
-                        .filter(d -> d.level <= fletching)
-                        .max((a, b) -> Integer.compare(count(items, a.id), count(items, b.id)))
-                        .orElseThrow();
-                return new Supplies(tier, method, most);
+            Tier.Decoration decoration = method == ValeMasterConfig.Method.FLETCH
+                    ? tier.toFletch(fletching, fletchFor)
+                    : tier.decorations.stream()
+                            .filter(d -> d.level <= fletching)
+                            .max((a, b) -> Integer.compare(count(items, a.id), count(items, b.id)))
+                            .orElseThrow();
+            Supplies supplies = new Supplies(tier, method, decoration);
+            // A better wood that runs out after a totem or two is passed over for one that covers half a loop.
+            int used = wanted == ValeMasterConfig.Method.FLETCH ? 0 : Math.min(4 * HALF_LOOP, premade);
+            boolean covers = logs >= HALF_LOOP
+                    && (method == ValeMasterConfig.Method.PREMADE
+                            ? premade >= 4 * HALF_LOOP
+                            : logs + used * cost >= HALF_LOOP * (1 + 4 * cost));
+            if (covers) {
+                return supplies;
             }
+            fallback = fallback == null ? supplies : fallback;
         }
-        return null;
+        return fallback;
     }
 
     /**
@@ -180,10 +199,23 @@ final class Gear {
     }
 
     /** Why {@link #supplies} found nothing, in words for the player. */
-    static String shortfall(Map<Integer, Integer> items, int fletching, ValeMasterConfig.Method wanted, Tier only) {
+    static String shortfall(
+            Map<Integer, Integer> items,
+            int fletching,
+            ValeMasterConfig.Method wanted,
+            Tier only,
+            ValeMasterConfig.FletchFor fletchFor) {
         String wood = only == null ? "" : only.title.toLowerCase() + " ";
+        int level = only == null ? Tier.OAK.level : only.level;
+        if (fletching < level) {
+            return "You need level " + level + " Fletching" + (only == null ? "" : " for " + wood.trim());
+        }
         if (wanted != ValeMasterConfig.Method.PREMADE) {
-            return "Not enough " + wood + "logs";
+            boolean longbows = fletchFor == ValeMasterConfig.FletchFor.FASTEST_XP
+                    && supplies(items, fletching, wanted, only, ValeMasterConfig.FletchFor.FEWEST_LOGS) != null;
+            return longbows
+                    ? "Not enough " + wood + "logs for shields. Set Fletch for to Fewest logs"
+                    : "Not enough " + wood + "logs";
         }
         for (Tier tier : Tier.values()) {
             if ((only == null || only == tier) && decorations(items, tier, fletching) >= 4) {
@@ -246,19 +278,59 @@ final class Gear {
         return chosen;
     }
 
-    /** Totems to take supplies for, given the slots other items occupy and whether a basket holds logs. */
-    static int tripSize(int pending, int otherSlots, boolean basket, ValeMasterConfig.Method method, int cost) {
+    /**
+     * Totems to take supplies for, given the slots other items occupy and whether a basket holds logs.
+     *
+     * @param ready decorations already made, which take a slot each rather than their logs
+     */
+    static int tripSize(
+            int pending, int otherSlots, boolean basket, ValeMasterConfig.Method method, int cost, int ready) {
         int free = SLOTS - otherSlots;
         int wanted = pending == 0 ? Site.values().length : pending;
-        int fits;
-        if (!basket) {
-            fits = Math.min(HALF_LOOP, free / (1 + 4 * cost));
-        } else if (method == ValeMasterConfig.Method.PREMADE) {
+        if (basket && method == ValeMasterConfig.Method.PREMADE) {
             // The logs ride in the basket, leaving the slots for four decorations a totem and one to empty into.
-            fits = (free - 1) / 4;
-        } else {
-            fits = (free + Basket.CAPACITY) / (1 + 4 * cost);
+            return Math.max(1, Math.min(wanted, (free - 1) / 4));
         }
-        return Math.max(1, Math.min(wanted, fits));
+        int totems = basket ? wanted : Math.min(HALF_LOOP, wanted);
+        int room = basket ? free + Basket.CAPACITY : free;
+        while (totems > 1 && slots(totems, cost, ready) > room) {
+            totems--;
+        }
+        return totems;
+    }
+
+    /** A build log a totem, the decorations already made, and the logs for the rest. */
+    private static int slots(int totems, int cost, int ready) {
+        int used = Math.min(4 * totems, ready);
+        return totems + used + cost * (4 * totems - used);
+    }
+
+    /** Whether there is too little room for even one totem. */
+    static boolean cramped(Supplies supplies, int otherSlots, boolean basket, int ready) {
+        int cost = supplies.decoration.logs;
+        boolean premade = supplies.premade();
+        int needed = premade ? 5 : basket ? 2 * cost : slots(1, cost, ready);
+        return SLOTS - otherSlots < needed;
+    }
+
+    /**
+     * What a trip can draw on. When only fletching, banked decorations are left alone, but those already carried
+     * still count.
+     */
+    static Map<Integer, Integer> available(
+            Map<Integer, Integer> bank,
+            Map<Integer, Integer> carried,
+            int basketLogs,
+            Tier tier,
+            ValeMasterConfig.Method wanted) {
+        Map<Integer, Integer> available = new HashMap<>(bank);
+        if (wanted == ValeMasterConfig.Method.FLETCH) {
+            tier.decorations.forEach(d -> available.remove(d.id));
+        }
+        carried.forEach((id, quantity) -> available.merge(id, quantity, Integer::sum));
+        if (basketLogs > 0) {
+            available.merge(tier.logId, basketLogs, Integer::sum);
+        }
+        return available;
     }
 }

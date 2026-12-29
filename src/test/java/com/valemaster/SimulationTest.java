@@ -89,7 +89,7 @@ public class SimulationTest {
         // The knife and any basket take a slot each, along with the clutter.
         Run run = new Run();
         run.clutter = clutter + (basket ? 2 : 1);
-        Gear.Trip trip = Gear.trip(supplies, run.clutter, basket, 0, bank, level, true);
+        Gear.Trip trip = Gear.trip(supplies, run.clutter, basket, 0, bank, level);
         run.inventory.putAll(trip.decorations);
         int free = 28 - run.used();
         int taken = Math.min(trip.logs, logs);
@@ -216,16 +216,32 @@ public class SimulationTest {
     }
 
     @Test
+    public void readyMadeShieldsTakeNoMoreRoomThanBows() {
+        for (int item : new int[] {ItemID.MAPLE_LONGBOW, ItemID.MAPLE_SHIELD}) {
+            Map<Integer, Integer> bank = Map.of(ItemID.MAPLE_LOGS, 500, item, 500);
+            Gear.Supplies supplies = Gear.supplies(
+                    bank, 99, ValeMasterConfig.Method.PREMADE, null, ValeMasterConfig.FletchFor.FEWEST_LOGS);
+
+            Gear.Trip withBasket = Gear.trip(supplies, 3, true, 0, bank, 99);
+            assertEquals(6, withBasket.logs);
+            assertEquals(24, withBasket.decorationCount());
+
+            Gear.Trip without = Gear.trip(supplies, 2, false, 0, bank, 99);
+            assertEquals(4, without.logs);
+            assertEquals(16, without.decorationCount());
+        }
+    }
+
+    @Test
     public void premadeDecorationsGetSlotsBeforeLogs() {
         Map<Integer, Integer> bank =
                 Map.of(ItemID.REDWOOD_LOGS, 500, ItemID.REDWOOD_HIKING_STAFF, 6, ItemID.REDWOOD_SHIELD, 9);
         Gear.Supplies supplies =
                 Gear.supplies(bank, 99, ValeMasterConfig.Method.AUTO, null, ValeMasterConfig.FletchFor.FEWEST_LOGS);
 
-        Gear.Trip trip = Gear.trip(supplies, 2, true, 0, bank, 99, true);
+        Gear.Trip trip = Gear.trip(supplies, 2, true, 0, bank, 99);
 
         assertEquals(15, trip.decorationCount());
         assertEquals(Basket.CAPACITY + 26 - 15, trip.logs);
-        assertEquals(0, Gear.trip(supplies, 2, true, 0, bank, 99, false).decorationCount());
     }
 }

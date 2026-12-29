@@ -108,10 +108,7 @@ class SceneOverlay extends Overlay {
             return;
         }
         OverlayUtil.renderPolygon(graphics, shape, config.color());
-        net.runelite.api.Point point = object.getCanvasTextLocation(graphics, label, 0);
-        if (point != null) {
-            OverlayUtil.renderTextLocation(graphics, point, label, config.color());
-        }
+        outlineText(graphics, object, label);
     }
 
     private void outlineText(Graphics2D graphics, GameObject object, String label) {

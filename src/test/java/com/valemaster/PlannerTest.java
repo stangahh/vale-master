@@ -365,10 +365,20 @@ public class PlannerTest {
     public void theShortfallNamesWhatIsMissing() {
         ValeMasterConfig.Method premade = ValeMasterConfig.Method.PREMADE;
         Map<Integer, Integer> logs = Map.of(ItemID.MAPLE_LOGS, 3);
-        assertEquals("Not enough maple logs", Gear.shortfall(logs, 99, ValeMasterConfig.Method.AUTO, Tier.MAPLE));
-        assertEquals("You need 4 premade maple items", Gear.shortfall(logs, 99, premade, Tier.MAPLE));
-        assertEquals("You need 4 premade items of one wood", Gear.shortfall(logs, 99, premade, null));
-        assertEquals("You need a log to build with", Gear.shortfall(Map.of(ItemID.OAK_SHORTBOW, 4), 99, premade, null));
+        assertEquals(
+                "Not enough maple logs",
+                Gear.shortfall(
+                        logs, 99, ValeMasterConfig.Method.AUTO, Tier.MAPLE, ValeMasterConfig.FletchFor.FEWEST_LOGS));
+        assertEquals(
+                "You need 4 premade maple items",
+                Gear.shortfall(logs, 99, premade, Tier.MAPLE, ValeMasterConfig.FletchFor.FEWEST_LOGS));
+        assertEquals(
+                "You need 4 premade items of one wood",
+                Gear.shortfall(logs, 99, premade, null, ValeMasterConfig.FletchFor.FEWEST_LOGS));
+        assertEquals(
+                "You need a log to build with",
+                Gear.shortfall(
+                        Map.of(ItemID.OAK_SHORTBOW, 4), 99, premade, null, ValeMasterConfig.FletchFor.FEWEST_LOGS));
     }
 
     @Test

@@ -39,7 +39,7 @@ class PanelOverlay extends OverlayPanel {
     }
 
     /** The one thing to do, in as few words as will say it. */
-    private String headline(Planner.Step step) {
+    String headline(Planner.Step step) {
         String totem = step.site == null ? "" : " totem " + (step.site.ordinal() + 1);
         int flowers = plugin.trailRoute.remaining().size();
         if (flowers > 0) {
@@ -75,7 +75,7 @@ class PanelOverlay extends OverlayPanel {
     }
 
     /** How to do it. */
-    private String detail(Planner.Step step) {
+    String detail(Planner.Step step) {
         Gear.Supplies supplies = plugin.supplies;
         String make = supplies == null ? "" : "Make " + step.making() + ": " + supplies.decoration.name;
         switch (plugin.cue) {
@@ -96,13 +96,17 @@ class PanelOverlay extends OverlayPanel {
                 if (plugin.bankOpen()) {
                     return "Take what is outlined";
                 }
-                return supplies == null ? null : "Get " + supplies.tier.title.toLowerCase() + " logs";
+                if (supplies == null) {
+                    return null;
+                }
+                String premade = supplies.premade() ? " and premade items" : "";
+                return "Get " + supplies.tier.title.toLowerCase() + " logs" + premade;
             case WITHDRAW_LOGS:
-                return "Basket has " + plugin.basket.total() + " of " + Basket.CAPACITY;
+                return "Basket has " + plugin.basket.total() + " of " + plugin.basketGoal;
             case FILL_BASKET:
                 return plugin.bankOpen() ? "Then Fill your basket" : "Right-click it, pick Fill";
             case EMPTY_BASKET:
-                return "You need the logs in your bag";
+                return plugin.staleBasket ? "It holds another wood" : "You need the logs in your bag";
             case BUILD:
             case DECORATE:
                 return "Click the totem";
@@ -124,7 +128,7 @@ class PanelOverlay extends OverlayPanel {
         }
     }
 
-    private String warning(Planner.Step step) {
+    String warning(Planner.Step step) {
         boolean filling = step.action == Planner.Action.WITHDRAW_LOGS || step.action == Planner.Action.FILL_BASKET;
         boolean banking = step.action == Planner.Action.BANK;
         if (banking && !plugin.bankSeen) {
@@ -132,6 +136,9 @@ class PanelOverlay extends OverlayPanel {
         }
         if (banking && plugin.supplies == null) {
             return plugin.shortfall;
+        }
+        if (banking && plugin.cramped) {
+            return "Bank other items to make room";
         }
         if ((filling || banking && plugin.carriesBasket) && !plugin.basket.known()) {
             return "Empty your basket once so it can be counted";

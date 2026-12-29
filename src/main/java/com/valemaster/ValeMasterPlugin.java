@@ -4,6 +4,7 @@ import com.google.inject.Provides;
 import java.awt.Color;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -175,9 +176,18 @@ public class ValeMasterPlugin extends Plugin {
     Planner.Cue cue = Planner.Cue.NONE;
     final TrailRoute trailRoute = new TrailRoute();
     Gear.Supplies supplies;
+    /** The basket holds another wood, to be emptied into the bank. */
+    boolean staleBasket;
+    /** Too little room for a totem's supplies. */
+    boolean cramped;
+    /** Logs the trip calls for, counting those in the basket. */
+    private int tripLogs;
+    /** How many logs the basket is being stocked to. */
+    int basketGoal;
     /** Why there are no supplies, when there are none. */
     String shortfall;
 
+    private boolean bankTagsEnabled;
     boolean inValley;
     boolean bankSeen;
     boolean carriesBasket;
@@ -185,6 +195,8 @@ public class ValeMasterPlugin extends Plugin {
 
     private final Map<Integer, Integer> bank = new HashMap<>();
     private Site last;
+    /** Item names by ID; looking one up builds the whole item definition. */
+    private final Map<Integer, String> names = new HashMap<>();
     /** The tick ents last visited, or 0 if none has been seen. */
     private int visitedAt;
     /** Set from opening the bank until the basket is stocked or the player walks off. */
@@ -247,6 +259,7 @@ public class ValeMasterPlugin extends Plugin {
         Player player = client.getLocalPlayer();
         WorldPoint here = player == null ? null : player.getWorldLocation();
         inValley = inValley();
+        bankTagsEnabled = bankTagsOn();
         boolean moving = here != null && !here.equals(previous);
         previous = here;
         // Fletching restarts its animation for each item, so allow for the gaps.
@@ -329,7 +342,8 @@ public class ValeMasterPlugin extends Plugin {
             inHand = enough ? rest : null;
         }
         supplies = inHand != null ? inHand : best;
-        shortfall = supplies == null ? Gear.shortfall(owned, fletching, config.method(), only) : null;
+        shortfall =
+                supplies == null ? Gear.shortfall(owned, fletching, config.method(), only, config.fletchFor()) : null;
 
         step = Planner.next(
                 totems,
@@ -401,10 +415,17 @@ public class ValeMasterPlugin extends Plugin {
     private void guideLoading() {
         Player player = client.getLocalPlayer();
         stocking = (stocking || bankOpen()) && player != null && nearBank(player.getWorldLocation());
-        if (!stocking || supplies == null || supplies.method != ValeMasterConfig.Method.FLETCH || !carriesBasket) {
+        staleBasket = false;
+        if (!stocking || supplies == null || !carriesBasket) {
             return;
         }
         int logId = supplies.tier.logId;
+        // Another wood left in the basket takes the room the new logs need. With the bank open it goes there.
+        if (bankOpen() && basket.holdsOther(logId)) {
+            staleBasket = true;
+            step = new Planner.Step(Planner.Action.EMPTY_BASKET, null, 0);
+            return;
+        }
         // The rest of the gear comes first, as it takes up slots. Premade decorations wait until the basket is
         // full, or filling it would take a trip for every slot they left over.
         Set<Integer> decorations =
@@ -417,13 +438,39 @@ public class ValeMasterPlugin extends Plugin {
             stocking = false;
             return;
         }
+        // Fletching takes all the logs it can. Ready-made decorations only need one to build each totem with.
+        boolean premade = supplies.premade();
+        int wanted = withdraw.getOrDefault(logId, 0);
+        // With everything taken, a log in the bag is there to build with.
+        if (premade && wanted == 0 && Collections.disjoint(withdraw.keySet(), decorations)) {
+            stocking = false;
+            return;
+        }
+        // Nor is the basket worth the clicks when the logs and decorations all fit in the bag as they are.
+        if (premade && fitsInBag(logId, decorations)) {
+            stocking = false;
+            return;
+        }
+        int inBag = Gear.count(items(InventoryID.INV), logId);
+        basketGoal = premade ? Math.min(Basket.CAPACITY, tripLogs) : Basket.CAPACITY;
         Planner.Action action = Planner.loading(
-                Gear.count(items(InventoryID.INV), logId), basket.total(), freeSlots(), Gear.count(bank, logId));
+                inBag, basket.total(), premade && wanted == 0 ? 0 : freeSlots(), Gear.count(bank, logId));
         if (action != null) {
             step = new Planner.Step(action, null, 0);
         } else {
             stocking = false;
         }
+    }
+
+    /** A pile already due is collected before anything is used up, so it needs a slot of its own. */
+    private boolean fitsInBag(int logId, Set<Integer> decorations) {
+        int toTake = withdraw.entrySet().stream()
+                .filter(e -> e.getKey() == logId || decorations.contains(e.getKey()))
+                .mapToInt(Map.Entry::getValue)
+                .sum();
+        boolean due = !items(InventoryID.INV).containsKey(ItemID.ENT_TOTEMS_LOOT)
+                && totems.values().stream().anyMatch(t -> Planner.collectable(t, config.collectAt()));
+        return toTake <= freeSlots() - (due ? 1 : 0);
     }
 
     boolean bankOpen() {
@@ -486,8 +533,7 @@ public class ValeMasterPlugin extends Plugin {
 
     private void updateLoadout(Map<Integer, Integer> owned, Map<Integer, Integer> carried, int fletching) {
         Map<String, Integer> byName = new HashMap<>();
-        owned.keySet()
-                .forEach(id -> byName.put(itemManager.getItemComposition(id).getName(), id));
+        owned.keySet().forEach(id -> byName.put(name(id), id));
         Set<Integer> equipment =
                 Gear.equipment(owned, byName, client.getRealSkillLevel(Skill.AGILITY), config.outfit());
 
@@ -503,14 +549,14 @@ public class ValeMasterPlugin extends Plugin {
         List<Integer> slots = new ArrayList<>();
         carriesBasket = false;
         for (int id : equipment) {
-            String name = itemManager.getItemComposition(id).getName();
+            String name = name(id);
             int position = BankLayout.wornPosition(id, name);
             if (position >= 0) {
                 worn.add(new int[] {position, id});
             } else {
                 slots.add(id);
             }
-            if (name.endsWith("basket")) {
+            if (Basket.isBasket(id)) {
                 carriesBasket = carried.containsKey(id);
             }
         }
@@ -520,6 +566,7 @@ public class ValeMasterPlugin extends Plugin {
 
         loadout.clear();
         withdraw.clear();
+        cramped = false;
         for (int id : equipment) {
             if (!carried.containsKey(id) && bank.containsKey(id)) {
                 withdraw.put(id, 1);
@@ -536,11 +583,15 @@ public class ValeMasterPlugin extends Plugin {
         }
     }
 
+    private String name(int id) {
+        return names.computeIfAbsent(
+                id, key -> itemManager.getItemComposition(key).getName());
+    }
+
     private void addSupplies(
             List<Integer> slots, Set<Integer> equipment, Map<Integer, Integer> carried, int fletching) {
         int logId = supplies.tier.logId;
-        boolean basketOwned = equipment.stream()
-                .anyMatch(id -> itemManager.getItemComposition(id).getName().endsWith("basket"));
+        boolean basketOwned = equipment.stream().anyMatch(Basket::isBasket);
         int pending = (int) totems.values().stream().filter(TotemState::pending).count();
 
         ItemContainer inventory = client.getItemContainer(InventoryID.INV);
@@ -552,20 +603,13 @@ public class ValeMasterPlugin extends Plugin {
                                 && !equipment.contains(item.getId())
                                 && supplies.tier.decorations.stream().noneMatch(d -> d.id == item.getId()))
                         .count();
-        Map<Integer, Integer> available = new HashMap<>(bank);
-        carried.forEach((id, quantity) -> available.merge(id, quantity, Integer::sum));
-        if (basket.count(logId) > 0) {
-            available.merge(logId, basket.count(logId), Integer::sum);
-        }
-        Gear.Trip trip = Gear.trip(
-                supplies,
-                // Offerings need somewhere to go once the first pile is picked up.
-                slots.size() + junk + (carried.containsKey(ItemID.ENT_TOTEMS_LOOT) ? 0 : 1),
-                basketOwned,
-                pending,
-                available,
-                fletching,
-                config.method() != ValeMasterConfig.Method.FLETCH);
+        Map<Integer, Integer> available =
+                Gear.available(bank, carried, basket.count(logId), supplies.tier, config.method());
+        // Offerings need somewhere to go once the first pile is picked up.
+        int otherSlots = slots.size() + junk + (carried.containsKey(ItemID.ENT_TOTEMS_LOOT) ? 0 : 1);
+        cramped =
+                Gear.cramped(supplies, otherSlots, basketOwned, Gear.decorations(available, supplies.tier, fletching));
+        Gear.Trip trip = Gear.trip(supplies, otherSlots, basketOwned, pending, available, fletching);
 
         trip.decorations.forEach((id, quantity) -> {
             for (int i = 0; i < quantity; i++) {
@@ -580,6 +624,7 @@ public class ValeMasterPlugin extends Plugin {
         if (trip.logs == trip.inBasket && trip.logs > 0) {
             slots.add(logId);
         }
+        tripLogs = trip.logs;
         int held = Gear.count(carried, logId) + (basketOwned ? basket.count(logId) : 0);
         need(logId, trip.logs - held);
     }
@@ -633,7 +678,6 @@ public class ValeMasterPlugin extends Plugin {
         return target == null || target.distanceTo(here) <= ARRIVED ? null : target;
     }
 
-    /** Sends a new destination to Shortest Path, or clears the one this plugin sent. */
     /** Drops the route settings last given to Shortest Path. */
     private void releaseShortestPath() {
         if (overridden) {
@@ -725,9 +769,13 @@ public class ValeMasterPlugin extends Plugin {
     }
 
     /** A dependency that is switched off stays off, and then tags and layouts do nothing. */
-    boolean bankTagsEnabled() {
+    private boolean bankTagsOn() {
         return pluginManager.getPlugins().stream()
                 .anyMatch(p -> p instanceof BankTagsPlugin && pluginManager.isPluginEnabled(p));
+    }
+
+    boolean bankTagsEnabled() {
+        return bankTagsEnabled;
     }
 
     boolean filtering() {
