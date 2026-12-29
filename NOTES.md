@@ -10,4 +10,4 @@
 
 ## Bug reports
 
-Developer mode, or the **Debug logging** setting, writes `VALE` lines to the client log: your position, clicks, item changes, totem varbits and each step the plugin chose.
+Running the client with `--debug` writes `VALE` lines to the client log: your position, clicks, item changes, totem varbits and each step the plugin chose.

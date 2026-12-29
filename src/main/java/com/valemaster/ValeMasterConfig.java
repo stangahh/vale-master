@@ -152,14 +152,4 @@ public interface ValeMasterConfig extends Config {
     default Color color() {
         return Color.CYAN;
     }
-
-    @ConfigItem(
-            keyName = "debugLogging",
-            hidden = true,
-            name = "Debug logging",
-            description = "Log your actions and totem state to the client log, for bug reports",
-            position = 11)
-    default boolean debugLogging() {
-        return false;
-    }
 }

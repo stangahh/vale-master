@@ -60,8 +60,10 @@ With **Shortest Path** installed, a single line shows the way to your next stop.
 
 ## Bug reports
 
-In developer mode the client log gets `VALE` lines with your position, clicks, item changes, totem state and each step the plugin chose.
+If something goes wrong, [an issue](https://github.com/stangahh/vale-master/issues) describing what you expected and what happened is a great help.
 
 ## Credits
+
+The way it guides you was inspired by [Harbourmaster](https://github.com/wouterrutgers/harbourmaster).
 
 Object and varbit layout learned from [totem-fletching](https://github.com/TheRealGuru/totem-fletching) and [ValeTotems](https://github.com/StolenAxe/ValeTotems). Routes and rates are from the [Old School RuneScape Wiki](https://oldschool.runescape.wiki/w/Vale_Totems/Strategies).

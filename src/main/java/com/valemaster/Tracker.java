@@ -5,7 +5,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import javax.inject.Inject;
-import javax.inject.Named;
 import javax.inject.Singleton;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
@@ -20,8 +19,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * A local record of what the player did and what the plugin made of it, in the client log. Only the
- * player's own actions are kept; nothing about other players is written.
+ * A local record of what the player did and what the plugin made of it, in the client log at debug
+ * level. Clicks on other players are skipped, and interface text is left out unless it names an item.
  */
 @Singleton
 class Tracker {
@@ -30,13 +29,6 @@ class Tracker {
     @Inject
     private Client client;
 
-    @Inject
-    private ValeMasterConfig config;
-
-    @Inject
-    @Named("developerMode")
-    private boolean developerMode;
-
     private Map<Integer, Integer> inventory = new HashMap<>();
     private WorldPoint position;
     private String step;
@@ -44,13 +36,11 @@ class Tracker {
     private int animation = -1;
 
     boolean enabled() {
-        return developerMode || config.debugLogging();
+        return log.isDebugEnabled();
     }
 
     void log(String message) {
-        if (enabled()) {
-            log.info("VALE t={} {}", client.getTickCount(), message);
-        }
+        log.debug("VALE t={} {}", client.getTickCount(), message);
     }
 
     void tick(boolean inValley, Map<Integer, Integer> carried) {
@@ -104,7 +94,9 @@ class Tracker {
     void clicked(MenuOptionClicked event) {
         MenuEntry entry = event.getMenuEntry();
         if (entry.getPlayer() == null) {
-            log("click '" + event.getMenuOption() + "' '" + event.getMenuTarget() + "' id=" + event.getId() + " item="
+            // friends list and chat targets are player names
+            String target = entry.getWidget() == null || event.getItemId() > 0 ? event.getMenuTarget() : "";
+            log("click '" + event.getMenuOption() + "' '" + target + "' id=" + event.getId() + " item="
                     + event.getItemId());
         }
     }
