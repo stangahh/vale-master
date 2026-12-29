@@ -687,6 +687,10 @@ public class ValeMasterPlugin extends Plugin {
         }
         onGameTick(new GameTick());
         // Deferred again when clicked, as the filter cannot be changed from inside a widget's script.
+        if (!bankTagsEnabled()) {
+            bankButton.remove();
+            return;
+        }
         bankButton.add(() -> clientThread.invokeLater(this::toggleBankFilter));
         if (config.filterBank()) {
             openBankFilter();
@@ -705,12 +709,18 @@ public class ValeMasterPlugin extends Plugin {
         bankButton.show(filtering());
     }
 
+    /** A dependency that is switched off stays off, and then tags and layouts do nothing. */
+    boolean bankTagsEnabled() {
+        return pluginManager.getPlugins().stream()
+                .anyMatch(p -> p instanceof BankTagsPlugin && pluginManager.isPluginEnabled(p));
+    }
+
     boolean filtering() {
-        return BANK_TAG.equals(bankTagsService.getActiveTag());
+        return bankTagsEnabled() && BANK_TAG.equals(bankTagsService.getActiveTag());
     }
 
     private void openBankFilter() {
-        if (supplies != null) {
+        if (supplies != null && bankTagsEnabled()) {
             shownLayout = layout.clone();
             layoutManager.saveLayout(new Layout(BANK_TAG, shownLayout));
             bankTagsService.openBankTag(BANK_TAG, 0);

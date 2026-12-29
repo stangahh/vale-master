@@ -50,7 +50,7 @@ class PanelOverlay extends OverlayPanel {
         }
         switch (step.action) {
             case BANK:
-                return "Go to the bank";
+                return plugin.bankOpen() ? "Withdraw your loadout" : "Go to the bank";
             case WITHDRAW_LOGS:
                 return plugin.bankOpen() ? "Take out all logs" : "Open the bank";
             case FILL_BASKET:
@@ -93,6 +93,9 @@ class PanelOverlay extends OverlayPanel {
         String totem = step.site == null ? "" : " totem " + (step.site.ordinal() + 1);
         switch (step.action) {
             case BANK:
+                if (plugin.bankOpen()) {
+                    return "Take what is outlined";
+                }
                 return supplies == null ? null : "Get " + supplies.tier.title.toLowerCase() + " logs";
             case WITHDRAW_LOGS:
                 return "Basket has " + plugin.basket.total() + " of " + Basket.CAPACITY;
@@ -133,6 +136,11 @@ class PanelOverlay extends OverlayPanel {
         if ((filling || banking && plugin.carriesBasket) && !plugin.basket.known()) {
             return "Empty your basket once so it can be counted";
         }
-        return plugin.shortestPathMissing ? "Turn on the Shortest Path plugin" : null;
+        if (plugin.shortestPathMissing) {
+            return "Turn on the Shortest Path plugin";
+        }
+        return plugin.bankOpen() && !plugin.bankTagsEnabled()
+                ? "Turn on Bank Tags and reopen the bank for the loadout view"
+                : null;
     }
 }

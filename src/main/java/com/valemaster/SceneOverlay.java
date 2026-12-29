@@ -88,7 +88,7 @@ class SceneOverlay extends Overlay {
                 }
             }
         }
-        if (config.showOfferings()) {
+        if (config.showPileCounts()) {
             plugin.offeringObjects.forEach((site, pile) -> {
                 TotemState totem = plugin.totems.get(site);
                 if (totem != null && totem.offerings > 0) {

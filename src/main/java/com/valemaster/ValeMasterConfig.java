@@ -123,7 +123,7 @@ public interface ValeMasterConfig extends Config {
     @ConfigItem(
             keyName = "trailExtra",
             name = "Ent trail detour",
-            description = "Most extra walking, in tiles, that ent trail flowers may add; 0 turns trails off",
+            description = "Most extra tiles the ent trail flowers can add to your route. 0 turns them off",
             position = 7)
     default int trailDetour() {
         return 7;
@@ -131,15 +131,24 @@ public interface ValeMasterConfig extends Config {
 
     @ConfigItem(
             keyName = "showOfferings",
-            name = "Show offerings",
-            description = "Count the offerings waiting at each site, in a panel and on the piles",
+            name = "Offerings panel",
+            description = "List the offerings waiting at each site",
             position = 8)
     default boolean showOfferings() {
         return true;
     }
 
+    @ConfigItem(
+            keyName = "showPileCounts",
+            name = "Offerings on piles",
+            description = "Show the number of offerings on each pile",
+            position = 9)
+    default boolean showPileCounts() {
+        return true;
+    }
+
     @Alpha
-    @ConfigItem(keyName = "color", name = "Highlight colour", description = "Colour of the next step", position = 9)
+    @ConfigItem(keyName = "color", name = "Highlight colour", description = "Colour of the next step", position = 10)
     default Color color() {
         return Color.CYAN;
     }
@@ -149,7 +158,7 @@ public interface ValeMasterConfig extends Config {
             hidden = true,
             name = "Debug logging",
             description = "Log your actions and totem state to the client log, for bug reports",
-            position = 10)
+            position = 11)
     default boolean debugLogging() {
         return false;
     }
