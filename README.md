@@ -4,11 +4,14 @@ Guides you through the Vale Totems minigame, from packing at the bank to each to
 
 ## Install
 
-Open **Plugin Hub** in RuneLite, search for **Vale Master** and click **Install**. Install **Shortest Path** too if you want directions on the ground and map.
+Open **Plugin Hub** in RuneLite, search for **Vale Master** and click **Install**. Two other plugins add to it:
+
+- **Bank Tags** (built into RuneLite): the bank loadout view. Without it, the items are just outlined in your bank. If you turn it on, close and reopen the bank.
+- **Shortest Path** (Plugin Hub): directions on the ground and map.
 
 ## Getting started
 
-Go to the Auburn Valley and open your bank. Take what's outlined, then follow the guide panel. Keep the core **Bank Tags** plugin on for the loadout view; without it the items are just outlined in your bank. After turning it on, close and reopen the bank.
+Go to the Auburn Valley and open your bank. Take what's outlined, then follow the guide panel.
 
 ## Banking
 
