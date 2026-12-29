@@ -23,7 +23,7 @@ body:
         3. Find `debug.log`. On Windows, paste `%USERPROFILE%\.runelite\plugin-data\vale-master` into the File Explorer address bar. On macOS or Linux, it's in `~/.runelite/plugin-data/vale-master`.
         4. Drag the file into the box below, then turn **Debug logging** off.
 
-        It records your position, clicks, item changes, game messages and what the guide told you, and nothing from other plugins. This issue is public, so it's worth a skim for anything you'd rather not share, such as a player name.
+        It only records while you're in the Auburn Valley: your position, clicks, item changes, game messages and what the guide told you, and nothing from other plugins. This issue is public, so it's worth a skim for anything you'd rather not share, such as a player name.
   - type: textarea
     attributes:
       label: Log file
