@@ -2,6 +2,7 @@ name: build
 
 on:
   push:
+    branches: [main]
   pull_request:
   schedule:
     # daily, to catch RuneLite releases that break the build
@@ -23,6 +24,25 @@ jobs:
           java-version: 11
           cache: gradle
       - run: ./gradlew build --console=plain
+
+  hub-package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 11
+      - name: Build this commit as the Plugin Hub would
+        env:
+          REPO: ${{ github.event.pull_request.head.repo.clone_url || format('https://github.com/{0}.git', github.repository) }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          script="$PWD/.github/hub-package.sh"
+          mkdir "$RUNNER_TEMP/hub" && cd "$RUNNER_TEMP/hub"
+          "$script" "$REPO" "$SHA"
 
   release-reminder:
     if: github.event_name == 'schedule'

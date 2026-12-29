@@ -1,8 +1,18 @@
 package com.valemaster;
 
+import java.io.IOException;
+import java.io.Writer;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.stream.Collectors;
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -15,12 +25,14 @@ import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.gameval.VarbitID;
+import net.runelite.client.util.Filepath;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * A local record of what the player did and what the plugin made of it, in the client log at debug
- * level. Clicks on other players are skipped, and interface text is left out unless it names an item.
+ * A local record of what the player did and what the plugin made of it. With the Debug logging setting
+ * on, lines go to debug.log in the plugin's folder; they are also in the client log at debug level.
+ * Clicks on other players are skipped, and interface text is left out unless it names an item.
  */
 @Singleton
 class Tracker {
@@ -29,6 +41,18 @@ class Tracker {
     @Inject
     private Client client;
 
+    @Inject
+    private ValeMasterConfig config;
+
+    @Inject
+    private ScheduledExecutorService executor;
+
+    private static final long MAX_BYTES = 5 * 1024 * 1024;
+    private static final int FLUSH_TICKS = 10;
+
+    private final List<String> buffer = new ArrayList<>();
+    private Callable<Filepath> directory;
+
     private Map<Integer, Integer> inventory = new HashMap<>();
     private WorldPoint position;
     private String step;
@@ -36,14 +60,55 @@ class Tracker {
     private int animation = -1;
 
     boolean enabled() {
-        return log.isDebugEnabled();
+        return config.debugLogging() || log.isDebugEnabled();
     }
 
-    void log(String message) {
+    void start(Callable<Filepath> directory) {
+        this.directory = directory;
+    }
+
+    synchronized void log(String message) {
         log.debug("VALE t={} {}", client.getTickCount(), message);
+        if (config.debugLogging()) {
+            buffer.add(LocalDateTime.now().truncatedTo(ChronoUnit.MILLIS) + " VALE t=" + client.getTickCount() + " "
+                    + message);
+        }
+    }
+
+    /** Writes what has built up, off the client thread. */
+    synchronized void flush() {
+        if (buffer.isEmpty()) {
+            return;
+        }
+        List<String> lines = List.copyOf(buffer);
+        buffer.clear();
+        Callable<Filepath> folder = directory;
+        executor.execute(() -> {
+            try {
+                append(folder.call(), lines, MAX_BYTES);
+            } catch (Exception e) {
+                log.warn("Could not write the Vale Master debug log", e);
+            }
+        });
+    }
+
+    /** Adds to debug.log, first moving a full one aside so that only one older file is kept. */
+    static void append(Filepath folder, List<String> lines, long maxBytes) throws IOException {
+        Filepath file = folder.joinSegment("debug.log");
+        if (file.exists() && file.size() >= maxBytes) {
+            file.moveTo(folder.joinSegment("debug.old.log"), StandardCopyOption.REPLACE_EXISTING);
+        }
+        try (Writer writer = file.openBufferedWriter(StandardOpenOption.CREATE, StandardOpenOption.APPEND)) {
+            for (String line : lines) {
+                writer.write(line + "\n");
+            }
+        }
     }
 
     void tick(boolean inValley, Map<Integer, Integer> carried) {
+        if (client.getTickCount() % FLUSH_TICKS == 0) {
+            flush();
+        }
         Player player = client.getLocalPlayer();
         if (!inValley || player == null) {
             return;

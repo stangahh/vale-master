@@ -52,6 +52,7 @@ With **Shortest Path** installed, a single line shows the way to your next stop.
 | **Offerings panel** | Lists what's waiting at each site. |
 | **Offerings on piles** | Shows the number on each pile. |
 | **Highlight colour** | Colour of the next step. |
+| **Debug logging** | Records what you and the plugin did in a file you can attach to a bug report. Off by default. |
 
 ## Limitations
 
@@ -61,6 +62,10 @@ With **Shortest Path** installed, a single line shows the way to your next stop.
 ## Bug reports
 
 If something goes wrong, [an issue](https://github.com/stangahh/vale-master/issues) describing what you expected and what happened is a great help.
+
+## Support
+
+Vale Master is free. If it saves you some time, you can [sponsor me](https://github.com/sponsors/stangahh).
 
 ## Credits
 

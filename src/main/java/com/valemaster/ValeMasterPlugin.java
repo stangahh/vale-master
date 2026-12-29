@@ -64,6 +64,7 @@ import net.runelite.client.util.Text;
 
 @PluginDescriptor(
         name = "Vale Master",
+        internalName = "vale-master",
         description = "Guides each step of the Vale Totems minigame",
         tags = {"vale", "totems", "fletching", "varlamore", "minigame", "guide"})
 @PluginDependency(BankTagsPlugin.class)
@@ -206,6 +207,7 @@ public class ValeMasterPlugin extends Plugin {
         overlayManager.add(panelOverlay);
         overlayManager.add(offeringsOverlay);
         overlayManager.add(mapRouteOverlay);
+        tracker.start(this::getPluginDirectory);
         tagManager.registerTag(BANK_TAG, id -> loadout.contains(itemManager.canonicalize(id)));
         clientThread.invokeLater(() -> {
             loadBasket();
@@ -230,6 +232,7 @@ public class ValeMasterPlugin extends Plugin {
             layoutManager.removeLayout(BANK_TAG);
             bankButton.remove();
             releaseShortestPath();
+            tracker.flush();
         });
         clearScene();
         step = null;
@@ -829,6 +832,8 @@ public class ValeMasterPlugin extends Plugin {
 
     @Subscribe
     public void onGameStateChanged(GameStateChanged event) {
+        // no ticks follow a logout, so write now
+        tracker.flush();
         if (event.getGameState() == GameState.LOADING) {
             clearScene();
         } else if (event.getGameState() == GameState.LOGIN_SCREEN) {

@@ -152,4 +152,13 @@ public interface ValeMasterConfig extends Config {
     default Color color() {
         return Color.CYAN;
     }
+
+    @ConfigItem(
+            keyName = "debugLogging",
+            name = "Debug logging",
+            description = "Writes what you and the plugin did to debug.log in .runelite/plugin-data/vale-master",
+            position = 11)
+    default boolean debugLogging() {
+        return false;
+    }
 }
