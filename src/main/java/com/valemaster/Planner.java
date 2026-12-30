@@ -123,8 +123,9 @@ final class Planner {
                     return new Step(Action.COLLECT, site, 0);
                 }
             }
-            // Head for the next to fall, ties going to whichever comes first round the loop.
-            for (int i = 1; i <= loop.size(); i++) {
+            // Head for the next to fall. Ties go to the one being stood at, so that walking up to a totem does not
+            // send the player on to another, and otherwise to whichever comes first round the loop.
+            for (int i = here != null ? 0 : 1; i <= loop.size(); i++) {
                 Site site = loop.get(Math.floorMod(from + i, loop.size()));
                 if (target == null || totems.get(site).durability < totems.get(target).durability) {
                     target = site;
