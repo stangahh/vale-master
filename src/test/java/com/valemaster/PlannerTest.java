@@ -613,4 +613,26 @@ public class PlannerTest {
         assertTrue(compare.uses("whistle"));
         assertFalse(compare.uses("pendant of ates"));
     }
+
+    @Test
+    public void aTeleportOnlyOnTheRouteNotDrawnIsIgnored() {
+        TrailCompare compare = new TrailCompare();
+        List<WorldPoint> flowers = List.of(BANK.dx(10));
+        WorldPoint target = BANK.dx(100);
+        compare.update(flowers, target, BANK);
+        List<Map<String, Object>> queries = compare.update(flowers, target, BANK);
+        WorldPoint jetty = BANK.dy(3);
+        compare.result(Map.of(
+                "id", queries.get(0).get("id"),
+                "path", List.of(BANK, jetty, target),
+                "transports",
+                        List.of(Map.of(
+                                "origin", jetty,
+                                "destination", target,
+                                "displayInfo", "Quetzal whistle: Auburnvale"))));
+        compare.result(Map.of("id", queries.get(1).get("id"), "path", List.of(BANK, BANK.dx(10))));
+        compare.result(Map.of("id", queries.get(2).get("id"), "path", List.of(BANK.dx(10), target)));
+
+        assertFalse(compare.uses("whistle"));
+    }
 }

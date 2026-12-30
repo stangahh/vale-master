@@ -130,9 +130,11 @@ final class TrailCompare {
         return jumps.get(tile);
     }
 
-    /** Whether the route teleports by way of something whose description has this word, in lower case. */
+    /** Whether the drawn line teleports by way of something whose description has this word, in lower case. */
     boolean uses(String word) {
-        return jumps.values().stream().anyMatch(label -> label.toLowerCase().contains(word));
+        return jumps.entrySet().stream()
+                .anyMatch(jump -> line.contains(jump.getKey())
+                        && jump.getValue().toLowerCase().contains(word));
     }
 
     private List<WorldPoint> direct() {
