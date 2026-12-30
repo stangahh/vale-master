@@ -144,6 +144,45 @@ public class PluginTest {
         plugin.basket.message("The basket contains: " + contents + ".");
     }
 
+    /** The bag while restocking: the tools, then one slot for each log and staff. */
+    private void stocked(int logs, int staffs) {
+        int[] items = new int[2 * (3 + logs + staffs)];
+        int[] tools = {ItemID.LOG_BASKET_CLOSED, ItemID.KNIFE, ItemID.HG_QUETZALWHISTLE_PERFECTED};
+        for (int i = 0; i < items.length / 2; i++) {
+            items[2 * i] = i < 3 ? tools[i] : i < 3 + logs ? ItemID.REDWOOD_LOGS : ItemID.REDWOOD_HIKING_STAFF;
+            items[2 * i + 1] = 1;
+        }
+        inventory(items);
+    }
+
+    @Test
+    public void aFullBasketIsNotEmptiedWhileDecorationsAreStillToCome() {
+        stocked(3, 0);
+        basketHolds("28 x Redwood logs");
+        bank(ItemID.REDWOOD_LOGS, 500, ItemID.REDWOOD_HIKING_STAFF, 21);
+        tick();
+        assertEquals(Integer.valueOf(21), plugin.withdraw.get(ItemID.REDWOOD_HIKING_STAFF));
+        assertEquals(Planner.Action.BANK, plugin.step.action);
+
+        when(client.getWidget(InterfaceID.Bankmain.UNIVERSE)).thenReturn(null);
+        tick();
+        assertEquals(Planner.Action.BANK, plugin.step.action);
+    }
+
+    @Test
+    public void nothingMoreIsAskedForOnceTheLoadoutIsCarried() {
+        stocked(3, 0);
+        basketHolds("28 x Redwood logs");
+        bank(ItemID.REDWOOD_LOGS, 500, ItemID.REDWOOD_HIKING_STAFF, 21);
+        tick();
+
+        stocked(3, 21);
+        tick();
+
+        assertTrue(plugin.withdraw.toString(), plugin.withdraw.isEmpty());
+        assertEquals(Planner.Action.BUILD, plugin.step.action);
+    }
+
     @Test
     public void onlyPremadeWithNothingPremadeSaysSo() {
         when(config.method()).thenReturn(ValeMasterConfig.Method.PREMADE);
