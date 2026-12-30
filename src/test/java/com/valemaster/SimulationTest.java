@@ -131,8 +131,9 @@ public class SimulationTest {
             if (step.action == Planner.Action.BANK || step.action == Planner.Action.WAIT) {
                 return;
             }
-            // The guide shows its fletching on the way, before the player arrives.
-            int making = step.toFletch + (fletchAhead ? step.spare : 0);
+            // The guide shows its fletching on the way, before the player arrives. A FLETCH step is followed
+            // either way, spare included, as that is all there is to do while waiting at a totem.
+            int making = step.toFletch + (fletchAhead || step.action == Planner.Action.FLETCH ? step.spare : 0);
             if (step.action == Planner.Action.EMPTY_BASKET) {
                 int moved = Math.min(run.basket, 28 - run.used());
                 assertTrue(scene + " cannot empty " + step, moved > 0);

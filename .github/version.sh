@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The version follows from Conventional Commit titles since the commit the Plugin Hub builds.
+# Every merge to main gets its own version, set from the version on main and the PR's Conventional Commit
+# title. What the Plugin Hub has plays no part, so releases can be skipped.
 #   .github/version.sh ["fix: PR title"]          set version= for this branch
 #   .github/version.sh --check ["fix: PR title"]  fail if version= or the title is wrong
 #   .github/version.sh --notes                    release notes since the Hub's commit
@@ -11,10 +12,9 @@ case "${1:-}" in --check | --notes) mode="${1#--}"; shift ;; esac
 title="${1:-}"
 base="${BASE:-origin/main}"
 
-url=https://raw.githubusercontent.com/runelite/plugin-hub/master/plugins/vale-master
-pin="${HUB_PIN:-$(curl -fsS "$url" | sed -n 's/^commit=//p')}"
-
 if [ "$mode" = notes ]; then
+    url=https://raw.githubusercontent.com/runelite/plugin-hub/master/plugins/vale-master
+    pin="${HUB_PIN:-$(curl -fsS "$url" | sed -n 's/^commit=//p')}"
     git log --reverse --format=%s "$pin..HEAD" |
         { grep -E '^(feat|fix|perf)(\([^)]*\))?!?: ' || true; } |
         sed -E 's/^[a-z]+(\([^)]*\))?!?: //; s/ \(#[0-9]+\)$//; s/^./\U&/; s/^/- /'
@@ -27,32 +27,28 @@ if [ -n "$title" ] && ! grep -qE "^($types)(\([a-z0-9-]+\))?!?: .+" <<<"$title";
     exit 1
 fi
 
-version() { sed -n 's/^version=//p'; }
-released="$(git show "$pin:runelite-plugin.properties" | version)"
-expected="$(git show "$base:runelite-plugin.properties" | version)"
+expected="$(git show "$base:runelite-plugin.properties" | sed -n 's/^version=//p')"
 
-# Only changes to what players download move the version.
-if ! git diff --quiet "$pin" -- src/main icon.png || [ -n "$(git ls-files -o --exclude-standard src/main)" ]; then
-    subjects="$(git log --format=%s "$pin..$base")"$'\n'"$title"
-    IFS=. read -r major minor patch <<<"$released"
+# With nothing to merge, as on main itself, the version stays.
+if ! git diff --quiet "$base" -- || [ -n "$(git ls-files -o --exclude-standard)" ]; then
+    subjects="$(git log --format=%s "$base..HEAD")"$'\n'"$title"
+    IFS=. read -r major minor patch <<<"$expected"
     if grep -qE '^[a-z]+(\([^)]*\))?!: ' <<<"$subjects" && [ "$major" != 0 ]; then
-        next="$((major + 1)).0.0"
+        expected="$((major + 1)).0.0"
     elif grep -qE '^(feat(\([^)]*\))?!?|[a-z]+(\([^)]*\))?!): ' <<<"$subjects"; then
-        next="$major.$((minor + 1)).0"
+        expected="$major.$((minor + 1)).0"
     else
-        next="$major.$minor.$((patch + 1))"
+        expected="$major.$minor.$((patch + 1))"
     fi
-    # a version already on main but not on the Hub is kept unless this change is bigger
-    expected="$(printf '%s\n%s\n' "$expected" "$next" | sort -V | tail -1)"
 fi
 
-current="$(version <runelite-plugin.properties)"
+current="$(sed -n 's/^version=//p' runelite-plugin.properties)"
 if [ "$mode" = set ]; then
     sed -i "s/^version=.*/version=$expected/" runelite-plugin.properties
-    echo "version=$expected (the Hub has $released)"
+    echo "version=$expected"
 elif [ "$current" != "$expected" ]; then
-    echo "version=$current should be $expected (the Hub has $released): run .github/version.sh \"<PR title>\"" >&2
+    echo "version=$current should be $expected: run .github/version.sh \"<PR title>\"" >&2
     exit 1
 else
-    echo "version=$current is right (the Hub has $released)"
+    echo "version=$current is right"
 fi

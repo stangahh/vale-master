@@ -106,6 +106,20 @@ public class PlannerTest {
     }
 
     @Test
+    public void staysAtTheTotemItIsStandingAtWhenAnotherIsDueWithIt() {
+        for (Site site : Site.values()) {
+            totems.put(site, new TotemState(5, new int[] {11, 12, 14}, 4, new int[3], 0, 1));
+        }
+
+        for (Site site : Site.values()) {
+            Planner.Step step = next(Site.ONE, site.location, CARRIED, 500);
+
+            assertEquals(Planner.Action.WAIT, step.action);
+            assertEquals(site, step.site);
+        }
+    }
+
+    @Test
     public void picksTheBestTierTheLevelAllows() {
         Map<Integer, Integer> bank = Map.of(ItemID.YEW_LOGS, 100, ItemID.MAGIC_LOGS, 100);
 
