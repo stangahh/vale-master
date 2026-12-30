@@ -434,11 +434,10 @@ public class ValeMasterPlugin extends Plugin {
             return;
         }
         boolean basketFull = basket.total() >= Basket.CAPACITY;
-        if (basketFull && withdraw.keySet().stream().anyMatch(decorations::contains)) {
-            stocking = false;
+        if (basketFull && freeSlots() > 0 && withdraw.keySet().stream().anyMatch(decorations::contains)) {
+            step = new Planner.Step(Planner.Action.BANK, null, 0);
             return;
         }
-        // Fletching takes all the logs it can. Ready-made decorations only need one to build each totem with.
         boolean premade = supplies.premade();
         int wanted = withdraw.getOrDefault(logId, 0);
         // With everything taken, a log in the bag is there to build with.
@@ -453,8 +452,8 @@ public class ValeMasterPlugin extends Plugin {
         }
         int inBag = Gear.count(items(InventoryID.INV), logId);
         basketGoal = premade ? Math.min(Basket.CAPACITY, tripLogs) : Basket.CAPACITY;
-        Planner.Action action = Planner.loading(
-                inBag, basket.total(), premade && wanted == 0 ? 0 : freeSlots(), Gear.count(bank, logId));
+        Planner.Action action =
+                Planner.loading(inBag, basket.total(), wanted == 0 ? 0 : freeSlots(), Gear.count(bank, logId));
         if (action != null) {
             step = new Planner.Step(action, null, 0);
         } else {
