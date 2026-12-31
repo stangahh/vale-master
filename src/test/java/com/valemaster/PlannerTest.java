@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -309,6 +310,23 @@ public class PlannerTest {
         basket.update(2, Map.of(RED, 18), null, false);
 
         assertEquals(10, basket.count(RED));
+    }
+
+    @Test
+    public void aMiscountIsLoggedWhenTheBasketShowsItsContents() {
+        List<String> lines = new ArrayList<>();
+        Basket emptied = holding(28, 0, 0);
+        emptied.trace = lines::add;
+        emptied.used(1, Basket.Use.EMPTY);
+        emptied.update(2, Map.of(RED, 10), null, true);
+        assertTrue(lines.contains("basket mismatch counted=28 actual=10"));
+
+        lines.clear();
+        Basket told = holding(28, 0, 0);
+        told.trace = lines::add;
+        told.message("You empty your basket.");
+        told.update(2, Map.of(RED, 2), null, true);
+        assertTrue(lines.contains("basket mismatch counted=28 actual=2"));
     }
 
     @Test

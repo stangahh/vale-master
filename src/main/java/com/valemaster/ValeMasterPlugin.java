@@ -137,7 +137,7 @@ public class ValeMasterPlugin extends Plugin {
     private BankTagsService bankTagsService;
 
     @Inject
-    private Tracker tracker;
+    Tracker tracker;
 
     @Inject
     private BankButton bankButton;
@@ -230,6 +230,7 @@ public class ValeMasterPlugin extends Plugin {
 
     @Override
     protected void startUp() {
+        basket.trace = tracker::log;
         overlayManager.add(sceneOverlay);
         overlayManager.add(dialogOverlay);
         overlayManager.add(itemOverlay);
