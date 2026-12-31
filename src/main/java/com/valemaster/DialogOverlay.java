@@ -83,7 +83,9 @@ class DialogOverlay extends Overlay {
         if (!plugin.inValley || step == null) {
             return null;
         }
-        flight(graphics, plugin.trailCompare.uses("whistle"));
+        flight(
+                graphics,
+                plugin.trailCompare.uses("whistle", client.getLocalPlayer().getWorldLocation()));
         Widget title = client.getWidget(InterfaceID.Skillmulti.TITLE);
         if (title == null || title.isHidden()) {
             return null;

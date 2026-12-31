@@ -639,8 +639,8 @@ public class PlannerTest {
                                 "destination", landing,
                                 "displayInfo", "Quetzal whistle: Auburnvale"))));
 
-        assertTrue(compare.uses("whistle"));
-        assertFalse(compare.uses("pendant of ates"));
+        assertTrue(compare.uses("whistle", BANK));
+        assertFalse(compare.uses("pendant of ates", BANK));
     }
 
     @Test
@@ -662,6 +662,26 @@ public class PlannerTest {
         compare.result(Map.of("id", queries.get(1).get("id"), "path", List.of(BANK, BANK.dx(10))));
         compare.result(Map.of("id", queries.get(2).get("id"), "path", List.of(BANK.dx(10), target)));
 
-        assertFalse(compare.uses("whistle"));
+        assertFalse(compare.uses("whistle", BANK));
+    }
+
+    @Test
+    public void aTeleportAlreadyTakenIsNoLongerWanted() {
+        TrailCompare compare = new TrailCompare();
+        WorldPoint landing = BANK.dx(80);
+        WorldPoint target = BANK.dx(100);
+        compare.update(List.of(), target, BANK);
+        List<Map<String, Object>> queries = compare.update(List.of(), target, BANK);
+        compare.result(Map.of(
+                "id", queries.get(0).get("id"),
+                "path", List.of(BANK, landing, target),
+                "transports",
+                        List.of(Map.of(
+                                "origin", BANK,
+                                "destination", landing,
+                                "displayInfo", "Quetzal whistle: Auburnvale"))));
+
+        assertTrue(compare.uses("whistle", BANK));
+        assertFalse(compare.uses("whistle", landing));
     }
 }
