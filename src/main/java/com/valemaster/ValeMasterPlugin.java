@@ -514,7 +514,8 @@ public class ValeMasterPlugin extends Plugin {
             trailCompare.result(event.getData());
             tracker.log("trail compare " + event.getData().get("id") + " reason="
                     + event.getData().get("reason") + " extra=" + trailCompare.extra()
-                    + " teleport=" + (trailCompare.uses("whistle") || trailCompare.uses("pendant")));
+                    + " teleport="
+                    + (trailCompare.uses("whistle", previous) || trailCompare.uses("pendant", previous)));
         }
     }
 
@@ -661,7 +662,7 @@ public class ValeMasterPlugin extends Plugin {
             items(InventoryID.INV).keySet().stream().filter(Basket::isBasket).forEach(useItems::add);
         }
         // What Shortest Path means to teleport with, under the names it gives them.
-        if (trailCompare.uses("whistle")) {
+        if (trailCompare.uses("whistle", previous)) {
             items(InventoryID.INV).keySet().stream()
                     .filter(id -> id == ItemID.HG_QUETZALWHISTLE_BASIC
                             || id == ItemID.HG_QUETZALWHISTLE_ENHANCED
@@ -669,7 +670,7 @@ public class ValeMasterPlugin extends Plugin {
                             || id == ItemID.HG_QUETZALWHISTLE_PERFECTED_INFINITE)
                     .forEach(useItems::add);
         }
-        if (trailCompare.uses("pendant of ates")) {
+        if (trailCompare.uses("pendant of ates", previous)) {
             useItems.add(ItemID.PENDANT_OF_ATES);
         }
         // Building and decorating are clicks on the totem, so only fletching marks its items.

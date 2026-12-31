@@ -402,6 +402,38 @@ public class PluginTest {
         assertEquals(Planner.Cue.FLETCH_NOW, plugin.cue);
     }
 
+    @Test
+    public void standingAtATotemItSaysHowManyCanStillBeFletched() {
+        inventory(ItemID.KNIFE, 1, ItemID.REDWOOD_LOGS, 25);
+        standAt(Site.SEVEN.location);
+        tick();
+
+        assertEquals(Planner.Action.BUILD, plugin.step.action);
+        assertEquals("Click the totem. " + plugin.step.making() + " more shields to fletch", panel.detail(plugin.step));
+    }
+
+    @Test
+    public void decoratingCountsDownWhatTheTotemStillTakes() {
+        inventory(ItemID.KNIFE, 1, ItemID.REDWOOD_LOGS, 1, ItemID.REDWOOD_SHIELD, 4);
+        standAt(Site.SEVEN.location);
+        when(client.getVarbitValue(Site.SEVEN.varbit)).thenReturn(6);
+        for (int section = 3; section <= 5; section++) {
+            when(client.getVarbitValue(Site.SEVEN.varbit + section)).thenReturn(10);
+        }
+        when(client.getVarbitValue(Site.SEVEN.varbit + 6)).thenReturn(1);
+        tick();
+
+        assertEquals(Planner.Action.DECORATE, plugin.step.action);
+        assertEquals("3 decorations left", panel.detail(plugin.step));
+    }
+
+    @Test
+    public void itemNamesAreMadePlural() {
+        assertEquals("Redwood hiking staves", PanelOverlay.plural("Redwood hiking staff", 2));
+        assertEquals("Oak longbows (u)", PanelOverlay.plural("Oak longbow (u)", 2));
+        assertEquals("Oak shield", PanelOverlay.plural("Oak shield", 1));
+    }
+
     private void standAt(WorldPoint point) {
         when(client.getLocalPlayer().getWorldLocation()).thenReturn(point);
     }
