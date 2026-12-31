@@ -434,6 +434,37 @@ public class PluginTest {
         assertEquals("Oak shield", PanelOverlay.plural("Oak shield", 1));
     }
 
+    /** The knife, basket and a shield, with this many logs beside them. */
+    private void decorating(int logs) {
+        int[] items = new int[2 * (3 + logs)];
+        int[] held = {ItemID.LOG_BASKET_CLOSED, ItemID.KNIFE, ItemID.REDWOOD_SHIELD};
+        for (int i = 0; i < 3 + logs; i++) {
+            items[2 * i] = i < 3 ? held[i] : ItemID.REDWOOD_LOGS;
+            items[2 * i + 1] = 1;
+        }
+        inventory(items);
+    }
+
+    @Test
+    public void theCountToFletchIncludesLogsStillInTheBasket() {
+        decorating(3);
+        basketHolds("20 x Redwood logs");
+        standAt(Site.SEVEN.location);
+        when(client.getVarbitValue(Site.SEVEN.varbit)).thenReturn(6);
+        for (int section = 3; section <= 5; section++) {
+            when(client.getVarbitValue(Site.SEVEN.varbit + section)).thenReturn(10);
+        }
+        when(client.getVarbitValue(Site.SEVEN.varbit + 6)).thenReturn(3);
+        tick();
+        assertEquals("1 decoration left. 8 more shields to fletch", panel.detail(plugin.step));
+
+        decorating(23);
+        basketHolds("0 x Redwood logs");
+        tick();
+
+        assertEquals("1 decoration left. 8 more shields to fletch", panel.detail(plugin.step));
+    }
+
     private void standAt(WorldPoint point) {
         when(client.getLocalPlayer().getWorldLocation()).thenReturn(point);
     }

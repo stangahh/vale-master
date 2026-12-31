@@ -111,10 +111,12 @@ class PanelOverlay extends OverlayPanel {
         }
         String totem = step.site == null ? "" : " totem " + (step.site.ordinal() + 1);
         String fletchable = "";
-        if (step.making() > 0 && supplies != null) {
+        // Logs in the basket count, so that emptying it early does not move the number.
+        int toMake = step.making() + step.stored;
+        if (toMake > 0 && supplies != null) {
             // Without the wood, which the totem and the logs already show.
             String item = supplies.decoration.name.substring(supplies.tier.title.length() + 1);
-            fletchable = ". " + step.making() + " more " + plural(item, step.making()) + " to fletch";
+            fletchable = ". " + toMake + " more " + plural(item, toMake) + " to fletch";
         }
         switch (step.action) {
             case BANK:

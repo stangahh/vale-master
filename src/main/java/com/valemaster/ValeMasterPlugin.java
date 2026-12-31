@@ -402,6 +402,11 @@ public class ValeMasterPlugin extends Plugin {
             overridden = true;
             eventBus.post(new PluginMessage("shortestpath", "path", Map.of("config", PATH_SETTINGS)));
         }
+        if (!queries.isEmpty()) {
+            tracker.log("route from " + TrailCompare.tile(here) + " to "
+                    + (destination instanceof WorldPoint ? TrailCompare.tile((WorldPoint) destination) : "a bank")
+                    + " flowers " + flowers.size());
+        }
         for (Map<String, Object> query : queries) {
             eventBus.post(new PluginMessage("shortestpath", "query", query));
         }
@@ -511,7 +516,7 @@ public class ValeMasterPlugin extends Plugin {
     @Subscribe
     public void onPluginMessage(PluginMessage event) {
         if (event.getNamespace().equals("shortestpath") && event.getName().equals("result")) {
-            trailCompare.result(event.getData());
+            trailCompare.result(event.getData()).forEach(teleport -> tracker.log("route teleport " + teleport));
             tracker.log("trail compare " + event.getData().get("id") + " reason="
                     + event.getData().get("reason") + " extra=" + trailCompare.extra()
                     + " teleport="

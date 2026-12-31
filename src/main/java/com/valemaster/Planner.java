@@ -54,6 +54,8 @@ final class Planner {
         final int spare;
         /** Everything is standing and the load is thin, so there is time to restock if wanted. */
         boolean topUp;
+        /** Spare ones whose logs are still in the basket. */
+        int stored;
         /** Bows to string on the way, so that the next totem gets strung ones. */
         int stringing;
 
@@ -78,6 +80,7 @@ final class Planner {
                     + (site == null ? "" : " " + site)
                     + (toFletch > 0 ? " fletch=" + toFletch : "")
                     + (spare > 0 ? " spare=" + spare : "")
+                    + (stored > 0 ? " stored=" + stored : "")
                     + (stringing > 0 ? " string=" + stringing : "");
         }
     }
@@ -154,13 +157,15 @@ final class Planner {
         }
 
         int ahead = 0;
+        int stored = 0;
         if (supplies.method == ValeMasterConfig.Method.FLETCH) {
             // A totem takes a log to build and four decorations. Making up to four a totem for as many as the
             // supplies cover costs none of them, as long as the build logs are left alone.
             int spent = (totem.built() ? 1 : 0) + cost * totem.decorations;
             int covered = (logs + basket + cost * carried + spent) / (1 + 4 * cost);
-            ahead = Math.min(4 * covered - totem.decorations - carried - toFletch, (logs - buildLog) / cost - toFletch);
-            ahead = Math.max(0, ahead);
+            int total = Math.max(0, 4 * covered - totem.decorations - carried - toFletch);
+            ahead = Math.max(0, Math.min(total, (logs - buildLog) / cost - toFletch));
+            stored = total - ahead;
         }
 
         Action action;
@@ -175,6 +180,7 @@ final class Planner {
             action = toFletch > 0 ? Action.FLETCH : Action.DECORATE;
         }
         Step step = new Step(action, target, toFletch, ahead);
+        step.stored = stored;
         int totemsWorth = Gear.HALF_LOOP;
         step.topUp = waiting
                 && (supplies.method == ValeMasterConfig.Method.PREMADE
@@ -214,6 +220,7 @@ final class Planner {
         Action action = waiting && step.site.location.distanceTo(player) <= AT_SITE ? Action.STRING : step.action;
         Step result = new Step(action, step.site, step.toFletch, step.spare);
         result.topUp = step.topUp;
+        result.stored = step.stored;
         result.stringing = count;
         return result;
     }
