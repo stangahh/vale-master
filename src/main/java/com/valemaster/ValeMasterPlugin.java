@@ -833,7 +833,6 @@ public class ValeMasterPlugin extends Plugin {
 
     @Subscribe
     public void onVarbitChanged(VarbitChanged event) {
-        tracker.varbit(event);
         Player player = client.getLocalPlayer();
         int id = event.getVarbitId();
         for (Site site : Site.values()) {

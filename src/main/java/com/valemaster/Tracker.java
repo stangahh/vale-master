@@ -23,8 +23,6 @@ import net.runelite.api.Player;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.MenuOptionClicked;
-import net.runelite.api.events.VarbitChanged;
-import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.util.Filepath;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -146,14 +144,6 @@ class Tracker {
         if (!description.equals(step)) {
             step = description;
             log(description);
-        }
-    }
-
-    void varbit(VarbitChanged event) {
-        int id = event.getVarbitId();
-        if (id >= VarbitID.ENT_TOTEMS_SITE_1_TRAIL_BUFF_ACTIVE
-                && id <= VarbitID.ENT_TOTEMS_SITE_8_BASE + Site.VARBITS) {
-            log("varbit " + id + "=" + event.getValue());
         }
     }
 
