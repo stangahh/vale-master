@@ -300,6 +300,17 @@ public class PlannerTest {
         assertTrue(basket.known());
     }
 
+    /** Fletching is often clicked before the emptied logs have arrived. */
+    @Test
+    public void usingTheKnifeStraightAfterEmptyKeepsTheCount() {
+        Basket basket = holding(28, 0, 0);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.cancel();
+        basket.update(2, Map.of(RED, 18), null, false);
+
+        assertEquals(10, basket.count(RED));
+    }
+
     @Test
     public void basketMessagesAreExactAndSurviveASave() {
         Basket tracked = new Basket();

@@ -74,7 +74,10 @@ final class Basket {
 
     /** The player did something else that moves or uses logs, so the next change is not the basket's. */
     void cancel() {
-        pending = null;
+        // Nothing that uses logs can add any, and an Empty only counts logs arriving.
+        if (pending != Use.EMPTY) {
+            pending = null;
+        }
     }
 
     /**
