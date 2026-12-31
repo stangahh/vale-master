@@ -17,6 +17,8 @@ class PanelOverlay extends OverlayPanel {
     /** Any way the panel says that a single decoration is left to fletch. */
     private static final String LAST_FLETCH = "Make 1 .*|1 more .* to fletch|1 left to fletch";
 
+    private String shown;
+
     @Inject
     private ValeMasterPlugin plugin;
 
@@ -30,7 +32,8 @@ class PanelOverlay extends OverlayPanel {
         if (!plugin.inValley || step == null) {
             return null;
         }
-        line(headline(step), Color.WHITE, Color.WHITE);
+        String headline = headline(step);
+        line(headline, Color.WHITE, Color.WHITE);
         String detail = detail(step);
         // Widened as far as it takes to keep what to make on one line.
         int width = detail != null && detail.startsWith("Make ")
@@ -44,8 +47,19 @@ class PanelOverlay extends OverlayPanel {
         boolean ready = plugin.cue == Planner.Cue.NONE && step.action == Planner.Action.BUILD && step.toFletch == 0;
         Color first = plugin.cue == Planner.Cue.FLETCH_NOW || ready ? Color.GREEN : grey;
         line(detail, first, grey);
-        line(warning(step), Color.ORANGE, Color.ORANGE);
+        String warning = warning(step);
+        line(warning, Color.ORANGE, Color.ORANGE);
+        log(headline + " | " + detail + " | " + warning);
         return super.render(graphics);
+    }
+
+    /** Records what was on screen each time it changes, the countdown aside. */
+    private void log(String text) {
+        String now = text.replaceAll("Falls in \\d+s", "Falls soon");
+        if (!now.equals(shown)) {
+            shown = now;
+            plugin.tracker.log("panel " + now);
+        }
     }
 
     /** A second sentence gets its own line, in small text. */
@@ -208,6 +222,10 @@ class PanelOverlay extends OverlayPanel {
         }
         if ((filling || banking && plugin.carriesBasket) && !plugin.basket.known()) {
             return "Empty your basket once so it can be counted";
+        }
+        // The game takes no new totem at a site with this many offerings waiting.
+        if (!banking && step.site != null && plugin.totems.get(step.site).offerings >= 15_000) {
+            return "Offerings pile is full. Collect it to build here";
         }
         if (plugin.shortestPathMissing) {
             return "Turn on the Shortest Path plugin";

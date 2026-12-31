@@ -3,6 +3,7 @@ package com.valemaster;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.runelite.api.gameval.ItemID;
@@ -36,6 +37,10 @@ final class Basket {
     private boolean full;
     /** The game has just said there is no room to empty into. */
     private boolean noRoom;
+    /** What was counted when the game said it had all come out, to check against what arrives. */
+    private Integer claimed;
+    /** Where decisions and miscounts are written, for the debug log. */
+    Consumer<String> trace = line -> {};
 
     /** False while there may be more or fewer logs inside than counted. */
     boolean known() {
@@ -68,6 +73,7 @@ final class Basket {
     }
 
     void used(int tick, Use use) {
+        trace.accept("basket click " + use + (pending == null ? "" : ", replacing " + pending));
         pending = use;
         until = tick + WINDOW;
     }
@@ -76,7 +82,20 @@ final class Basket {
     void cancel() {
         // Nothing that uses logs can add any, and an Empty only counts logs arriving.
         if (pending != Use.EMPTY) {
+            drop("logs used");
+        }
+    }
+
+    private void drop(String why) {
+        if (pending != null) {
+            trace.accept("basket " + pending + " dropped: " + why);
             pending = null;
+        }
+    }
+
+    private void check(int counted, int actual) {
+        if (counted != actual) {
+            trace.accept("basket mismatch counted=" + counted + " actual=" + actual);
         }
     }
 
@@ -101,13 +120,24 @@ final class Basket {
                 changed |= moved(inventoryNow, bankNow, freeSlot);
             } else {
                 // A click that moved nothing may just not have happened, so it says nothing about the count.
-                pending = null;
+                drop("nothing moved");
             }
         }
         // Only now: with Empty clicked twice, the first one's logs arrive in the same tick as the second's refusal.
         if (noRoom) {
-            pending = null;
+            drop("no room");
             noRoom = false;
+        }
+        if (claimed != null && inventory != null) {
+            int arrived = 0;
+            for (Tier tier : Tier.values()) {
+                arrived += Gear.count(inventoryNow, tier.logId) - Gear.count(inventory, tier.logId);
+            }
+            // None arriving means they went to the bank.
+            if (arrived > 0) {
+                check(claimed, arrived);
+            }
+            claimed = null;
         }
         inventory = new HashMap<>(inventoryNow);
         bank = bankNow == null ? null : logsIn(bankNow);
@@ -125,6 +155,7 @@ final class Basket {
     private boolean moved(Map<Integer, Integer> inventoryNow, Map<Integer, Integer> bankNow, boolean freeSlot) {
         int toInventory = 0;
         int toBank = 0;
+        int before = total();
         for (Tier tier : Tier.values()) {
             int id = tier.logId;
             int inventoryGain = Gear.count(inventoryNow, id) - Gear.count(inventory, id);
@@ -142,6 +173,9 @@ final class Basket {
             toBank += bankGain;
             // More came out than was counted, or more went in than there was room for, so the count was wrong.
             if (gained > count(id)) {
+                if (known) {
+                    check(count(id), gained);
+                }
                 known = false;
                 logs.put(id, 0);
             } else if (-gained > CAPACITY - total()) {
@@ -155,8 +189,12 @@ final class Basket {
         if (toInventory == 0 && toBank == 0) {
             return false;
         }
+        trace.accept("basket " + pending + " moved bag=" + toInventory + " bank=" + toBank);
         // The bank takes everything, so any deposit from a basket leaves it empty.
         if (toBank > 0 && toInventory == 0 || pending == Use.EMPTY && toInventory > 0 && freeSlot) {
+            if (known && pending == Use.EMPTY && toBank == 0) {
+                check(before, toInventory);
+            }
             logs.clear();
             known = true;
         } else if (pending == Use.FILL && toInventory < 0 && toBank == 0) {
@@ -183,7 +221,7 @@ final class Basket {
     boolean message(String message) {
         // Filling with leaves moves no logs.
         if (message.contains("Forestry kit")) {
-            pending = null;
+            drop("leaves");
             return false;
         }
         if (message.startsWith("You can't empty your basket")) {
@@ -195,7 +233,15 @@ final class Basket {
             full = true;
             return false;
         }
-        if (message.contains("basket is empty") || message.startsWith("You empty your basket")) {
+        int before = total();
+        boolean wasKnown = known;
+        if (message.contains("basket is empty")) {
+            if (wasKnown) {
+                check(before, 0);
+            }
+            logs.clear();
+        } else if (message.startsWith("You empty your basket")) {
+            claimed = wasKnown ? before : null;
             logs.clear();
         } else if (message.startsWith("The basket contains")) {
             logs.clear();
@@ -212,6 +258,9 @@ final class Basket {
         }
         known = true;
         if (message.startsWith("The basket contains")) {
+            if (wasKnown) {
+                check(before, total());
+            }
             // A log basket's Check goes on to offer to empty it, through a dialog rather than the item.
             pending = Use.EMPTY;
             until = -1;

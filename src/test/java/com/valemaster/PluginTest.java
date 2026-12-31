@@ -529,6 +529,17 @@ public class PluginTest {
     }
 
     @Test
+    public void aFullPileIsWarnedAbout() {
+        inventory(ItemID.KNIFE, 1, ItemID.REDWOOD_LOGS, 25);
+        standAt(Site.SEVEN.location);
+        when(client.getVarbitValue(Site.SEVEN.varbit + 11)).thenReturn(15_000);
+        when(config.collectAt()).thenReturn(0);
+        tick();
+
+        assertEquals("Offerings pile is full. Collect it to build here", panel.warning(plugin.step));
+    }
+
+    @Test
     public void goingToTheBankByWhistleSaysSo() {
         WorldPoint here = new WorldPoint(1346, 3319, 0);
         WorldPoint bank = new WorldPoint(1417, 3353, 0);
