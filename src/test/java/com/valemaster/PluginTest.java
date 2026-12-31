@@ -465,6 +465,68 @@ public class PluginTest {
         assertEquals("1 decoration left. 8 more shields to fletch", panel.detail(plugin.step));
     }
 
+    @Test
+    public void atAnUnfinishedTotemOnlyWhatItStillTakesIsAskedFor() {
+        inventory(ItemID.KNIFE, 1, ItemID.REDWOOD_LOGS, 25);
+        standAt(Site.SEVEN.location);
+        when(client.getVarbitValue(Site.SEVEN.varbit)).thenReturn(6);
+        for (int section = 3; section <= 5; section++) {
+            when(client.getVarbitValue(Site.SEVEN.varbit + section)).thenReturn(10);
+        }
+        when(client.getVarbitValue(Site.SEVEN.varbit + 6)).thenReturn(1);
+        tick();
+
+        assertEquals(Planner.Action.FLETCH, plugin.step.action);
+        assertEquals("Make 3 Redwood shields", panel.detail(plugin.step));
+    }
+
+    @Test
+    public void theRunShowsTheSameTotalAsTheBuild() {
+        when(client.getTickCount()).thenReturn(100);
+        inventory(
+                ItemID.LOG_BASKET_CLOSED,
+                1,
+                ItemID.KNIFE,
+                1,
+                ItemID.REDWOOD_LOGS,
+                1,
+                ItemID.REDWOOD_LOGS,
+                1,
+                ItemID.REDWOOD_LOGS,
+                1,
+                ItemID.REDWOOD_SHIELD,
+                4);
+        basketHolds("20 x Redwood logs");
+        standAt(new WorldPoint(1430, 3345, 0));
+        tick();
+        standAt(new WorldPoint(1431, 3345, 0));
+        tick();
+
+        assertEquals(Planner.Cue.FLETCH_NOW, plugin.cue);
+        int total = plugin.step.making() + plugin.step.stored;
+        assertTrue(plugin.step.stored > 0);
+        assertEquals("Fletch now. Make " + total + " Redwood shields", panel.detail(plugin.step));
+    }
+
+    @Test
+    public void goingToTheBankByWhistleSaysSo() {
+        WorldPoint here = new WorldPoint(1346, 3319, 0);
+        WorldPoint bank = new WorldPoint(1417, 3353, 0);
+        standAt(here);
+        tick();
+        assertEquals("Open the bank", panel.warning(plugin.step));
+
+        plugin.trailCompare.update(List.of(), bank, here);
+        Object id = plugin.trailCompare.update(List.of(), bank, here).get(0).get("id");
+        plugin.trailCompare.result(Map.of(
+                "id", id,
+                "path", List.of(here, bank),
+                "transports", List.of(Map.of("origin", here, "destination", bank, "displayInfo", "Quetzal whistle"))));
+
+        assertEquals("Whistle to Auburnvale", panel.detail(plugin.step));
+        assertNull(panel.warning(plugin.step));
+    }
+
     private void standAt(WorldPoint point) {
         when(client.getLocalPlayer().getWorldLocation()).thenReturn(point);
     }

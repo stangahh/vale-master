@@ -5,6 +5,7 @@ import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.util.stream.Collectors;
 import javax.inject.Inject;
+import net.runelite.api.coords.WorldPoint;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.ui.overlay.OverlayPanel;
 import net.runelite.client.ui.overlay.OverlayPosition;
@@ -26,7 +27,7 @@ class PanelOverlay extends OverlayPanel {
         if (!plugin.inValley || step == null) {
             return null;
         }
-        line(headline(step), Color.WHITE);
+        line(headline(step), Color.WHITE, Color.WHITE);
         String detail = detail(step);
         // Widened as far as it takes to keep what to make on one line.
         int width = detail != null && detail.startsWith("Make ")
@@ -35,13 +36,17 @@ class PanelOverlay extends OverlayPanel {
                         graphics.getFontMetrics().stringWidth(detail) + 12)
                 : ComponentConstants.STANDARD_WIDTH;
         panelComponent.setPreferredSize(new Dimension(width, 0));
-        line(detail, plugin.cue == Planner.Cue.FLETCH_NOW ? Color.GREEN : Color.LIGHT_GRAY);
-        line(warning(step), Color.ORANGE);
+        Color grey = Color.LIGHT_GRAY;
+        // Green once the totem can be built and finished with what is in the bag.
+        boolean ready = plugin.cue == Planner.Cue.NONE && step.action == Planner.Action.BUILD && step.toFletch == 0;
+        Color first = plugin.cue == Planner.Cue.FLETCH_NOW || ready ? Color.GREEN : grey;
+        line(detail, first, grey);
+        line(warning(step), Color.ORANGE, Color.ORANGE);
         return super.render(graphics);
     }
 
     /** A second sentence gets its own line, in small text. */
-    private void line(String text, Color color) {
+    private void line(String text, Color color, Color rest) {
         if (text != null) {
             for (String sentence : text.split("\\. ")) {
                 boolean first = text.startsWith(sentence);
@@ -49,7 +54,7 @@ class PanelOverlay extends OverlayPanel {
                         .getChildren()
                         .add(LineComponent.builder()
                                 .left(sentence)
-                                .leftColor(color)
+                                .leftColor(first ? color : rest)
                                 .leftFont(first ? null : FontManager.getRunescapeSmallFont())
                                 .build());
             }
@@ -97,15 +102,20 @@ class PanelOverlay extends OverlayPanel {
         Gear.Supplies supplies = plugin.supplies;
         String make =
                 supplies == null ? "" : "Make " + step.making() + " " + plural(supplies.decoration.name, step.making());
+        // The run shows the same total as the totem, basket logs included.
+        int total = step.making() + step.stored;
         switch (plugin.cue) {
             case RUN:
                 return step.stringing > 0 ? "Click there, then string" : "Click there, then fletch";
             case FLETCH_NOW:
-                return step.stringing > 0 ? "String now. " + step.stringing + " bows" : "Fletch now. " + make;
+                return step.stringing > 0
+                        ? "String now. " + step.stringing + " bows"
+                        : "Fletch now. Make " + total + " "
+                                + (supplies == null ? "" : plural(supplies.decoration.name, total));
             case KEEP_RUNNING:
                 return step.stringing > 0
                         ? "Keep going. " + step.stringing + " left to string"
-                        : "Keep going. " + step.making() + " left to fletch";
+                        : "Keep going. " + total + " left to fletch";
             default:
                 break;
         }
@@ -122,6 +132,9 @@ class PanelOverlay extends OverlayPanel {
             case BANK:
                 if (plugin.bankOpen()) {
                     return "Take what is outlined";
+                }
+                if (travel() != null) {
+                    return travel();
                 }
                 if (supplies == null) {
                     return null;
@@ -146,7 +159,10 @@ class PanelOverlay extends OverlayPanel {
                                 .collect(Collectors.joining(", "))
                         + fletchable;
             case FLETCH:
-                return make;
+                // A totem waiting on decorations gets only those; spares are for the run or a wait.
+                return step.toFletch > 0 && plugin.totems.get(step.site).pending()
+                        ? "Make " + step.toFletch + " " + plural(supplies.decoration.name, step.toFletch)
+                        : make;
             case STRING:
                 return "String " + step.stringing + " bows";
             case COLLECT:
@@ -156,6 +172,15 @@ class PanelOverlay extends OverlayPanel {
                 String falls = seconds < 0 ? "It will fall soon" : "Falls in " + seconds + "s";
                 return step.topUp ? falls + ". Or go bank" : falls;
         }
+    }
+
+    /** How the drawn route teleports from here, or null if it is walked. */
+    private String travel() {
+        WorldPoint here = plugin.here();
+        if (plugin.trailCompare.uses("whistle", here)) {
+            return "Whistle to Auburnvale";
+        }
+        return plugin.trailCompare.uses("pendant of ates", here) ? "Use your Pendant of Ates" : null;
     }
 
     static String plural(String name, int count) {
@@ -172,7 +197,8 @@ class PanelOverlay extends OverlayPanel {
         boolean filling = step.action == Planner.Action.WITHDRAW_LOGS || step.action == Planner.Action.FILL_BASKET;
         boolean banking = step.action == Planner.Action.BANK;
         if (banking && !plugin.bankSeen) {
-            return "Open the bank once";
+            // Nothing is known of the bank yet, and on the way there the trip says enough.
+            return travel() == null ? "Open the bank" : null;
         }
         if (banking && plugin.supplies == null) {
             return plugin.shortfall;

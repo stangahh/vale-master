@@ -692,6 +692,11 @@ public class ValeMasterPlugin extends Plugin {
         }
     }
 
+    /** Where the player stood at the last tick. */
+    WorldPoint here() {
+        return previous;
+    }
+
     WorldPoint nearestBank(WorldPoint from) {
         return BANKS.stream()
                 .min((a, b) -> Integer.compare(a.distanceTo(from), b.distanceTo(from)))
