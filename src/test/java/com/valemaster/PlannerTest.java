@@ -247,6 +247,21 @@ public class PlannerTest {
     }
 
     @Test
+    public void aWithdrawalLandingAfterAFillClickIsNotTakenForTheBasket() {
+        Basket tracked = new Basket();
+        tracked.load("known," + ItemID.REDWOOD_LOGS + ":24");
+        // The bank closed before it could report the log leaving it.
+        Map<Integer, Integer> bank = Map.of(ItemID.REDWOOD_LOGS, 500);
+        tracked.update(1, Map.of(), bank, true);
+        tracked.used(1, Basket.Use.FILL);
+        tracked.update(2, Map.of(ItemID.REDWOOD_LOGS, 1), bank, true);
+        assertEquals(24, tracked.total());
+
+        tracked.update(3, Map.of(), bank, true);
+        assertEquals(25, tracked.total());
+    }
+
+    @Test
     public void onTheWayItSaysToRunThenFletch() {
         Planner.Step step = new Planner.Step(Planner.Action.BUILD, Site.SEVEN, 4);
 

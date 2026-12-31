@@ -14,15 +14,18 @@ import com.google.inject.Guice;
 import java.util.List;
 import java.util.Map;
 import net.runelite.api.Client;
+import net.runelite.api.GameState;
 import net.runelite.api.Item;
 import net.runelite.api.ItemComposition;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.Player;
 import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.WidgetLoaded;
+import net.runelite.api.gameval.AnimationID;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
@@ -340,6 +343,67 @@ public class PluginTest {
         assertNull(plugin.supplies);
         verify(layoutManager).saveLayout(any());
         verify(bankTagsService).openBankTag("valemaster", 0);
+    }
+
+    @Test
+    public void collectingIsNotSuggestedWithNowhereToPutTheOfferings() {
+        when(config.collectAt()).thenReturn(500);
+        standAt(Site.SEVEN.location);
+        when(client.getVarbitValue(Site.SEVEN.varbit + 11)).thenReturn(900);
+        stocked(25, 0);
+        tick();
+        assertFalse(plugin.step.action == Planner.Action.COLLECT);
+
+        stocked(24, 0);
+        tick();
+        assertEquals(Planner.Action.COLLECT, plugin.step.action);
+    }
+
+    @Test
+    public void theVisitTimerOutlastsAnAreaLoadButNotLeavingTheValley() {
+        when(client.getVarbitValue(Site.SEVEN.varbit + 10)).thenReturn(5);
+        tick();
+        when(client.getVarbitValue(Site.SEVEN.varbit + 10)).thenReturn(4);
+        when(client.getTickCount()).thenReturn(10);
+        tick();
+        assertTrue(plugin.secondsLeft(Site.SEVEN) > 0);
+
+        GameStateChanged loading = new GameStateChanged();
+        loading.setGameState(GameState.LOADING);
+        plugin.onGameStateChanged(loading);
+        assertTrue(plugin.secondsLeft(Site.SEVEN) > 0);
+
+        standAt(new WorldPoint(3200, 3200, 0));
+        tick();
+        when(client.getVarbitValue(Site.SEVEN.varbit + 10)).thenReturn(2);
+        standAt(Site.SEVEN.location);
+        tick();
+        assertEquals(-1, plugin.secondsLeft(Site.SEVEN));
+    }
+
+    @Test
+    public void fletchingIsNotPromptedOnAShortcut() {
+        when(client.getTickCount()).thenReturn(100);
+        inventory(ItemID.KNIFE, 1, ItemID.REDWOOD_LOGS, 25);
+        standAt(new WorldPoint(1430, 3345, 0));
+        tick();
+        standAt(new WorldPoint(1431, 3345, 0));
+        tick();
+        assertEquals(Planner.Cue.FLETCH_NOW, plugin.cue);
+
+        when(client.getLocalPlayer().getPoseAnimation()).thenReturn(AnimationID.HUMAN_WALK_LOGBALANCE);
+        standAt(new WorldPoint(1432, 3345, 0));
+        tick();
+        assertEquals(Planner.Cue.RUN, plugin.cue);
+
+        when(client.getLocalPlayer().getPoseAnimation()).thenReturn(AnimationID.HUMAN_RUNNING);
+        standAt(new WorldPoint(1433, 3345, 0));
+        tick();
+        assertEquals(Planner.Cue.FLETCH_NOW, plugin.cue);
+    }
+
+    private void standAt(WorldPoint point) {
+        when(client.getLocalPlayer().getWorldLocation()).thenReturn(point);
     }
 
     private static WidgetLoaded loaded(int group) {
