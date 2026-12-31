@@ -103,10 +103,9 @@ class PanelOverlay extends OverlayPanel {
     /** How to do it. */
     String detail(Planner.Step step) {
         Gear.Supplies supplies = plugin.supplies;
-        String make =
-                supplies == null ? "" : "Make " + step.making() + " " + plural(supplies.decoration.name, step.making());
-        // The run shows the same total as the totem, basket logs included.
+        // Basket logs count everywhere, so that the run, the wait and the totem agree.
         int total = step.making() + step.stored;
+        String make = supplies == null ? "" : "Make " + total + " " + plural(supplies.decoration.name, total);
         switch (plugin.cue) {
             case RUN:
                 return step.stringing > 0 ? "Click there, then string" : "Click there, then fletch";
@@ -124,12 +123,10 @@ class PanelOverlay extends OverlayPanel {
         }
         String totem = step.site == null ? "" : " totem " + (step.site.ordinal() + 1);
         String fletchable = "";
-        // Logs in the basket count, so that emptying it early does not move the number.
-        int toMake = step.making() + step.stored;
-        if (toMake > 0 && supplies != null) {
+        if (total > 0 && supplies != null) {
             // Without the wood, which the totem and the logs already show.
             String item = supplies.decoration.name.substring(supplies.tier.title.length() + 1);
-            fletchable = ". " + toMake + " more " + plural(item, toMake) + " to fletch";
+            fletchable = ". " + total + " more " + plural(item, total) + " to fletch";
         }
         switch (step.action) {
             case BANK:
