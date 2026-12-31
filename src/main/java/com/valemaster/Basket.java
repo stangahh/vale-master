@@ -34,6 +34,8 @@ final class Basket {
     private Map<Integer, Integer> bank;
     /** The game has just said the basket is full. */
     private boolean full;
+    /** The game has just said there is no room to empty into. */
+    private boolean noRoom;
 
     /** False while there may be more or fewer logs inside than counted. */
     boolean known() {
@@ -99,6 +101,11 @@ final class Basket {
                 pending = null;
             }
         }
+        // Only now: with Empty clicked twice, the first one's logs arrive in the same tick as the second's refusal.
+        if (noRoom) {
+            pending = null;
+            noRoom = false;
+        }
         inventory = new HashMap<>(inventoryNow);
         bank = bankNow == null ? null : logsIn(bankNow);
         return changed;
@@ -118,8 +125,11 @@ final class Basket {
         for (Tier tier : Tier.values()) {
             int id = tier.logId;
             int inventoryGain = Gear.count(inventoryNow, id) - Gear.count(inventory, id);
-            int bankGain = bank == null || bankNow == null ? 0 : Gear.count(bankNow, id) - Gear.count(bank, id);
+            int bankGain = pending == Use.FILL || bank == null || bankNow == null
+                    ? 0
+                    : Gear.count(bankNow, id) - Gear.count(bank, id);
             int gained = inventoryGain + bankGain;
+            // The bank reports a withdrawal late, so during a Fill its change is not the basket's.
             // Emptying only takes logs out and filling only puts them in, so a move the other way is something else,
             // such as a withdrawal from a bank that closed before it could report it.
             if (gained == 0 || pending == Use.EMPTY && gained < 0 || pending == Use.FILL && gained > 0) {
@@ -168,10 +178,13 @@ final class Basket {
 
     /** @param message a game message with tags removed */
     boolean message(String message) {
-        // Filling with leaves moves no logs. Having no room to empty into is not listed: a second click says so in
-        // the same tick as the first one's logs arrive.
+        // Filling with leaves moves no logs.
         if (message.contains("Forestry kit")) {
             pending = null;
+            return false;
+        }
+        if (message.startsWith("You can't empty your basket")) {
+            noRoom = true;
             return false;
         }
         if (message.contains("basket is full") || message.contains("basket is already full")) {
