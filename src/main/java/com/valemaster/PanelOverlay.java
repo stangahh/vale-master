@@ -14,6 +14,9 @@ import net.runelite.client.ui.overlay.components.LineComponent;
 
 /** The guide panel: what to do, how, and a warning if something is in the way. */
 class PanelOverlay extends OverlayPanel {
+    /** Any way the panel says that a single decoration is left to fletch. */
+    private static final String LAST_FLETCH = "Make 1 .*|1 more .* to fletch|1 left to fletch";
+
     @Inject
     private ValeMasterPlugin plugin;
 
@@ -54,7 +57,7 @@ class PanelOverlay extends OverlayPanel {
                         .getChildren()
                         .add(LineComponent.builder()
                                 .left(sentence)
-                                .leftColor(first ? color : rest)
+                                .leftColor(sentence.matches(LAST_FLETCH) ? Color.ORANGE : first ? color : rest)
                                 .leftFont(first ? null : FontManager.getRunescapeSmallFont())
                                 .build());
             }
