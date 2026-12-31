@@ -49,7 +49,9 @@ class PanelOverlay extends OverlayPanel {
         line(detail, first, grey);
         String warning = warning(step);
         line(warning, Color.ORANGE, Color.ORANGE);
-        log(headline + " | " + detail + " | " + warning);
+        if (plugin.tracker.enabled()) {
+            log(headline + " | " + detail + " | " + warning);
+        }
         return super.render(graphics);
     }
 

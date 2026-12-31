@@ -30,6 +30,9 @@ final class Basket {
     private final Map<Integer, Integer> logs = new HashMap<>();
     private boolean known;
     private Use pending;
+    /** A Fill or Empty whose logs had not moved when the other was clicked. */
+    private Use earlier;
+
     private int until;
     private Map<Integer, Integer> inventory;
     private Map<Integer, Integer> bank;
@@ -74,12 +77,15 @@ final class Basket {
 
     void used(int tick, Use use) {
         trace.accept("basket click " + use + (pending == null ? "" : ", replacing " + pending));
+        earlier = pending == use || pending == Use.OTHER ? null : pending;
         pending = use;
         until = tick + WINDOW;
     }
 
     /** The player did something else that moves or uses logs, so the next change is not the basket's. */
     void cancel() {
+        // Logs being used could pass for the earlier click's.
+        earlier = null;
         // Nothing that uses logs can add any, and an Empty only counts logs arriving.
         if (pending != Use.EMPTY) {
             drop("logs used");
@@ -91,6 +97,7 @@ final class Basket {
             trace.accept("basket " + pending + " dropped: " + why);
             pending = null;
         }
+        earlier = null;
     }
 
     private void check(int counted, int actual) {
@@ -117,7 +124,15 @@ final class Basket {
                 until = tick + WINDOW;
             }
             if (tick <= until) {
-                changed |= moved(inventoryNow, bankNow, freeSlot);
+                Use latest = pending;
+                if (earlier != null && movesAs(earlier, inventoryNow)) {
+                    pending = earlier;
+                    changed |= moved(inventoryNow, bankNow, freeSlot);
+                    pending = latest;
+                    earlier = null;
+                } else {
+                    changed |= moved(inventoryNow, bankNow, freeSlot);
+                }
             } else {
                 // A click that moved nothing may just not have happened, so it says nothing about the count.
                 drop("nothing moved");
@@ -150,6 +165,15 @@ final class Basket {
             found.put(tier.logId, Gear.count(items, tier.logId));
         }
         return found;
+    }
+
+    /** Whether the bag's logs have changed the way this use changes them. */
+    private boolean movesAs(Use use, Map<Integer, Integer> inventoryNow) {
+        int gained = 0;
+        for (Tier tier : Tier.values()) {
+            gained += Gear.count(inventoryNow, tier.logId) - Gear.count(inventory, tier.logId);
+        }
+        return use == Use.FILL ? gained < 0 : gained > 0;
     }
 
     private boolean moved(Map<Integer, Integer> inventoryNow, Map<Integer, Integer> bankNow, boolean freeSlot) {
@@ -202,6 +226,7 @@ final class Basket {
         }
         // One click moves logs once.
         pending = null;
+        earlier = null;
         return true;
     }
 

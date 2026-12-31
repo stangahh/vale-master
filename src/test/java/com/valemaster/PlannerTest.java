@@ -329,6 +329,26 @@ public class PlannerTest {
         assertTrue(lines.contains("basket mismatch counted=28 actual=2"));
     }
 
+    /** Both clicks can land before the first one's logs have moved. */
+    @Test
+    public void fillAndEmptyClickedTogetherBothCount() {
+        Basket basket = holding(11, 17, 0);
+        basket.used(1, Basket.Use.FILL);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.update(2, Map.of(), null, true);
+        basket.update(3, Map.of(RED, 17), null, false);
+        assertEquals(11, basket.count(RED));
+        assertTrue(basket.known());
+
+        basket = holding(28, 0, 0);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.used(1, Basket.Use.FILL);
+        basket.update(2, Map.of(RED, 17), null, false);
+        assertEquals(11, basket.count(RED));
+        basket.update(3, Map.of(), null, true);
+        assertEquals(28, basket.count(RED));
+    }
+
     @Test
     public void basketMessagesAreExactAndSurviveASave() {
         Basket tracked = new Basket();
