@@ -509,6 +509,26 @@ public class PluginTest {
     }
 
     @Test
+    public void waitingAtATotemShowsTheTotalIncludingTheBasket() {
+        decorating(9);
+        basketHolds("20 x Redwood logs");
+        for (Site site : Site.values()) {
+            when(client.getVarbitValue(site.varbit)).thenReturn(6);
+            for (int section = 3; section <= 5; section++) {
+                when(client.getVarbitValue(site.varbit + section)).thenReturn(10);
+            }
+            when(client.getVarbitValue(site.varbit + 6)).thenReturn(4);
+        }
+        standAt(Site.SEVEN.location);
+        tick();
+
+        assertEquals(Planner.Action.FLETCH, plugin.step.action);
+        assertTrue(plugin.step.stored > 0);
+        int total = plugin.step.making() + plugin.step.stored;
+        assertEquals("Make " + total + " Redwood shields", panel.detail(plugin.step));
+    }
+
+    @Test
     public void goingToTheBankByWhistleSaysSo() {
         WorldPoint here = new WorldPoint(1346, 3319, 0);
         WorldPoint bank = new WorldPoint(1417, 3353, 0);
