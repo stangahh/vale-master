@@ -73,16 +73,17 @@ final class TrailCompare {
         return Map.of("id", ID + generation + ":" + number, "start", start, "target", target);
     }
 
-    /** Takes a Shortest Path answer, ignoring those to other plugins or to stops since changed. */
-    void result(Map<String, Object> data) {
+    /** Takes a Shortest Path answer, ignoring those to other plugins or to stops since changed. Returns its teleports. */
+    List<String> result(Map<String, Object> data) {
+        List<String> found = new ArrayList<>();
         String id = String.valueOf(data.get("id"));
         String mine = ID + generation + ":";
         if (!id.startsWith(mine)) {
-            return;
+            return found;
         }
         if ("CANCELLED".equals(data.get("reason"))) {
             unasked = true;
-            return;
+            return found;
         }
         List<WorldPoint> path = new ArrayList<>();
         for (Object point : (List<?>) data.get("path")) {
@@ -97,11 +98,13 @@ final class TrailCompare {
             Object name = edge.get("displayInfo") != null ? edge.get("displayInfo") : edge.get("objectInfo");
             if (name != null && origin.distanceTo((WorldPoint) edge.get("destination")) > STEP) {
                 // Shortest Path ends an object's description with its ID.
-                jumps.put(origin, name.toString().replaceAll(" \\d+$", ""));
+                String use = name.toString().replaceAll(" \\d+$", "");
+                jumps.put(origin, use);
+                found.add(use + " " + tile(origin) + " to " + tile((WorldPoint) edge.get("destination")));
             }
         }
         if (routes.size() != (stops.size() > 1 ? stops.size() + 1 : 1)) {
-            return;
+            return found;
         }
         List<WorldPoint> whole = new ArrayList<>();
         for (int i = 1; i <= stops.size() && stops.size() > 1; i++) {
@@ -109,6 +112,11 @@ final class TrailCompare {
         }
         line = stops.size() > 1 ? whole : direct();
         firstLeg = stops.size() > 1 ? routes.get(1).size() : line.size();
+        return found;
+    }
+
+    static String tile(WorldPoint point) {
+        return point.getX() + "," + point.getY() + "," + point.getPlane();
     }
 
     /**
