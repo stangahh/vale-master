@@ -224,6 +224,82 @@ public class PlannerTest {
         assertEquals(21, tracked.count(logs));
     }
 
+    private static final int RED = ItemID.REDWOOD_LOGS;
+
+    private static Basket holding(int count, int inBag, int inBank) {
+        Basket basket = new Basket();
+        basket.load("known," + RED + ":" + count);
+        basket.update(1, Map.of(RED, inBag), Map.of(RED, inBank), true);
+        return basket;
+    }
+
+    /** Fill clicked in the tick of a withdrawal, which the bank only reports once reopened. */
+    @Test
+    public void aLateBankReportIsNotPartOfAFill() {
+        Basket basket = holding(2, 0, 100);
+        basket.used(1, Basket.Use.FILL);
+        basket.update(2, Map.of(RED, 25), Map.of(RED, 100), true);
+        basket.update(3, Map.of(), Map.of(RED, 75), true);
+
+        assertEquals(27, basket.count(RED));
+        assertTrue(basket.known());
+    }
+
+    /** An Empty that could not move anything must not stay pending and take the next withdrawal for its own. */
+    @Test
+    public void aFailedEmptyDoesNotClaimALaterWithdrawal() {
+        Basket basket = holding(28, 0, 100);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.message("You can't empty your basket with no space in your inventory.");
+        basket.update(2, Map.of(), Map.of(RED, 100), false);
+        // The bank reports the withdrawal later than the inventory does.
+        basket.update(10, Map.of(RED, 23), Map.of(RED, 100), true);
+
+        assertEquals(28, basket.count(RED));
+    }
+
+    @Test
+    public void aWithdrawalReportedByBothAtOnceIsNotAFill() {
+        Basket basket = holding(2, 0, 100);
+        basket.used(1, Basket.Use.FILL);
+        basket.update(2, Map.of(RED, 25), Map.of(RED, 75), true);
+        basket.update(3, Map.of(), Map.of(RED, 75), true);
+
+        assertEquals(27, basket.count(RED));
+        assertTrue(basket.known());
+    }
+
+    @Test
+    public void fillingAFullBasketLeavesItKnownAndFull() {
+        Basket basket = holding(28, 5, 0);
+        basket.used(1, Basket.Use.FILL);
+        basket.message("The basket is full.");
+        basket.update(2, Map.of(RED, 5), null, true);
+
+        assertEquals(28, basket.count(RED));
+        assertTrue(basket.known());
+    }
+
+    @Test
+    public void anExpiredClickClaimsNothing() {
+        Basket basket = holding(28, 0, 0);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.update(40, Map.of(), null, true);
+        basket.update(41, Map.of(RED, 10), null, true);
+
+        assertEquals(28, basket.count(RED));
+    }
+
+    @Test
+    public void emptyingPartWayKeepsTheRest() {
+        Basket basket = holding(28, 0, 0);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.update(2, Map.of(RED, 18), null, false);
+
+        assertEquals(10, basket.count(RED));
+        assertTrue(basket.known());
+    }
+
     @Test
     public void basketMessagesAreExactAndSurviveASave() {
         Basket tracked = new Basket();
