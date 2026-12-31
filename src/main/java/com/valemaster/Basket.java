@@ -120,8 +120,9 @@ final class Basket {
             int inventoryGain = Gear.count(inventoryNow, id) - Gear.count(inventory, id);
             int bankGain = bank == null || bankNow == null ? 0 : Gear.count(bankNow, id) - Gear.count(bank, id);
             int gained = inventoryGain + bankGain;
-            // Emptying only takes logs out, so logs leaving the player are something else.
-            if (gained == 0 || pending == Use.EMPTY && gained < 0) {
+            // Emptying only takes logs out and filling only puts them in, so a move the other way is something else,
+            // such as a withdrawal from a bank that closed before it could report it.
+            if (gained == 0 || pending == Use.EMPTY && gained < 0 || pending == Use.FILL && gained > 0) {
                 continue;
             }
             toInventory += inventoryGain;

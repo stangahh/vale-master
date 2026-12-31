@@ -4,6 +4,7 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
+import java.util.Arrays;
 import java.util.List;
 import javax.inject.Inject;
 import net.runelite.api.Client;
@@ -15,10 +16,11 @@ import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayPosition;
 import net.runelite.client.util.Text;
 
-/** Marks the right choices in the carving and fletching dialogs. */
+/** Marks the right choices in the carving and fletching dialogs and on the flight map. */
 class DialogOverlay extends Overlay {
     private static final int DIALOG_OPTIONS = 10;
     private static final Color DIM = new Color(0, 0, 0, 160);
+    private static final int[] FLIGHT_MAPS = {InterfaceID.QuetzalMenu.ICONS, InterfaceID.QuetzalwhistleMenu.ICONS};
 
     @Inject
     private Client client;
@@ -44,12 +46,44 @@ class DialogOverlay extends Overlay {
         return List.of();
     }
 
+    /** Marks where to fly on the map the whistle opens, when the drawn route flies there. */
+    void flight(Graphics2D graphics, boolean flies) {
+        if (!flies) {
+            return;
+        }
+        for (int map : FLIGHT_MAPS) {
+            outlineAuburnvale(graphics, client.getWidget(map));
+        }
+    }
+
+    private void outlineAuburnvale(Graphics2D graphics, Widget widget) {
+        if (widget == null || widget.isHidden()) {
+            return;
+        }
+        String[] actions = widget.getActions();
+        if (actions != null && Arrays.asList(actions).contains("Auburnvale")) {
+            graphics.setColor(config.color());
+            graphics.setStroke(new BasicStroke(2));
+            graphics.draw(widget.getBounds());
+            return;
+        }
+        for (Widget[] children :
+                new Widget[][] {widget.getDynamicChildren(), widget.getStaticChildren(), widget.getNestedChildren()}) {
+            if (children != null) {
+                for (Widget child : children) {
+                    outlineAuburnvale(graphics, child);
+                }
+            }
+        }
+    }
+
     @Override
     public Dimension render(Graphics2D graphics) {
         Planner.Step step = plugin.step;
         if (!plugin.inValley || step == null) {
             return null;
         }
+        flight(graphics, plugin.trailCompare.uses("whistle"));
         Widget title = client.getWidget(InterfaceID.Skillmulti.TITLE);
         if (title == null || title.isHidden()) {
             return null;

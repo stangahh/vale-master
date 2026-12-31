@@ -39,6 +39,7 @@ import net.runelite.api.events.NpcDespawned;
 import net.runelite.api.events.NpcSpawned;
 import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.events.WidgetLoaded;
+import net.runelite.api.gameval.AnimationID;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
@@ -75,6 +76,19 @@ public class ValeMasterPlugin extends Plugin {
     private static final int ARRIVED = 6;
     /** Ents move between sites this often. */
     private static final int VISIT_TICKS = 80;
+
+    /**
+     * The valley's shortcuts: the log balance, which swaps the player's walk pose, and the jumps over the wall and
+     * stepping stones.
+     */
+    private static final Set<Integer> CROSSING = Set.of(
+            AnimationID.HUMAN_WALK_LOGBALANCE,
+            AnimationID.HUMAN_WALK_LOGBALANCE_READY,
+            AnimationID.HUMAN_WALK_LOGBALANCE_STUMBLE,
+            AnimationID.HUMAN_WALK_LOGBALANCE_LOOP,
+            AnimationID.HUMAN_WALK_CRUMBLEDWALL,
+            AnimationID.HUMAN_SPOT_JUMP,
+            AnimationID.HUMAN_STEPPINGSTONEJUMP);
 
     private static final Set<String> USES_LOGS = Set.of("Use", "Make", "Build", "Decorate", "Drop");
     /** Tiles a teleport item must save over walking: less is not worth a charge and the clicks. */
@@ -252,6 +266,7 @@ public class ValeMasterPlugin extends Plugin {
         clearScene();
         step = null;
         inValley = false;
+        forgetVisits();
     }
 
     @Subscribe
@@ -275,11 +290,15 @@ public class ValeMasterPlugin extends Plugin {
         }
         if (!inValley) {
             step = null;
+            forgetVisits();
             releaseShortestPath();
             return;
         }
         update(here, carried);
-        cue = Planner.cue(step, here, moving, busy);
+        // Nothing can be fletched on a shortcut, so there it only says to run on.
+        boolean crossing = player != null
+                && (CROSSING.contains(player.getPoseAnimation()) || CROSSING.contains(player.getAnimation()));
+        cue = Planner.cue(step, here, moving && !crossing, busy && !crossing);
         updateUseItems();
         if (filtering() && !Arrays.equals(layout, shownLayout)) {
             openBankFilter();
@@ -345,6 +364,8 @@ public class ValeMasterPlugin extends Plugin {
         shortfall =
                 supplies == null ? Gear.shortfall(owned, fletching, config.method(), only, config.fletchFor()) : null;
 
+        // A first pile needs a slot, and suggesting one with a full bag would hold up the work that frees it.
+        boolean room = freeSlots() > 0 || carried.containsKey(ItemID.ENT_TOTEMS_LOOT);
         step = Planner.next(
                 totems,
                 last,
@@ -352,7 +373,7 @@ public class ValeMasterPlugin extends Plugin {
                 supplies,
                 carried,
                 fletching,
-                config.collectAt(),
+                room ? config.collectAt() : 0,
                 supplies == null ? 0 : basket.reachable(supplies.tier.logId, carried.keySet()));
         if (supplies != null && step.site != null) {
             boolean spool = Gear.has(carried, ItemID.BOWSTRING_SPOOL);
@@ -887,7 +908,9 @@ public class ValeMasterPlugin extends Plugin {
     public void onGameStateChanged(GameStateChanged event) {
         // no ticks follow a logout, so write now
         tracker.flush();
-        if (event.getGameState() == GameState.LOADING) {
+        if (event.getGameState() == GameState.HOPPING) {
+            forgetVisits();
+        } else if (event.getGameState() == GameState.LOADING) {
             clearScene();
         } else if (event.getGameState() == GameState.LOGIN_SCREEN) {
             // Another account may log in next.
@@ -896,7 +919,16 @@ public class ValeMasterPlugin extends Plugin {
             last = null;
             step = null;
             inValley = false;
+            forgetVisits();
         }
+    }
+
+    /** Ent visits cannot be seen from elsewhere, so the timing starts over, unlike on a mere area load. */
+    private void forgetVisits() {
+        visitedAt = 0;
+        totems = new EnumMap<>(Site.class);
+        // Overlays can still render, and a step reads the totems.
+        step = null;
     }
 
     private void clearScene() {
@@ -906,7 +938,6 @@ public class ValeMasterPlugin extends Plugin {
         bankObjects.clear();
         bankers.clear();
         trailRoute.clear();
-        visitedAt = 0;
     }
 
     /** Picks up what spawned before the plugin started. */
