@@ -211,6 +211,20 @@ public class PlannerTest {
     }
 
     @Test
+    public void clickingEmptyAgainDoesNotLoseWhatTheFirstClickTook() {
+        Basket tracked = new Basket();
+        int logs = ItemID.REDWOOD_LOGS;
+        tracked.load("known," + logs + ":28");
+        tracked.update(1, Map.of(), null, true);
+        tracked.used(1, Basket.Use.EMPTY);
+        tracked.message("You empty as many logs as you can carry.");
+        tracked.message("You can't empty your basket with no space in your inventory.");
+        tracked.update(2, Map.of(logs, 7), null, false);
+
+        assertEquals(21, tracked.count(logs));
+    }
+
+    @Test
     public void basketMessagesAreExactAndSurviveASave() {
         Basket tracked = new Basket();
         tracked.message("The basket contains: 5 x Redwood logs, 2 x Magic logs.");

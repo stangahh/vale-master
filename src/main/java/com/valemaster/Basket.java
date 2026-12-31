@@ -168,8 +168,9 @@ final class Basket {
 
     /** @param message a game message with tags removed */
     boolean message(String message) {
-        // Filling with leaves, or having no room to empty into, moves no logs.
-        if (message.contains("Forestry kit") || message.startsWith("You can't empty your basket")) {
+        // Filling with leaves moves no logs. Having no room to empty into is not listed: a second click says so in
+        // the same tick as the first one's logs arrive.
+        if (message.contains("Forestry kit")) {
             pending = null;
             return false;
         }
