@@ -287,6 +287,21 @@ public class PluginTest {
     }
 
     @Test
+    public void aWieldedFletchingKnifeStillNeedsAKnifeInTheBag() {
+        ItemContainer worn = container(ItemID.FLETCHING_KNIFE, 1);
+        when(client.getItemContainer(InventoryID.WORN)).thenReturn(worn);
+        bank(ItemID.MAPLE_LOGS, 500, ItemID.KNIFE, 1);
+
+        tick();
+
+        assertEquals(Integer.valueOf(1), plugin.withdraw.get(ItemID.KNIFE));
+        // the bank filter shows what is in the loadout
+        assertTrue(plugin.loadout.contains(ItemID.KNIFE));
+        // shown where it is: with the worn gear, not beside the knife in the bag
+        assertEquals(ItemID.FLETCHING_KNIFE, plugin.layout[BankLayout.OFF_HAND]);
+    }
+
+    @Test
     public void anotherWoodInTheBasketIsEmptiedIntoTheBankFirst() {
         inventory(ItemID.LOG_BASKET_CLOSED, 1, ItemID.KNIFE, 1);
         tick();

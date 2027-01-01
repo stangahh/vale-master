@@ -14,13 +14,13 @@ final class BankLayout {
     private static final int INVENTORY_COLUMN = 4;
     private static final int INVENTORY_SLOTS = 28;
 
+    /** Where a wielded item in the off hand is laid out. */
+    static final int OFF_HAND = 2 * COLUMNS + 2;
+
     private BankLayout() {}
 
     /** The layout position an item is worn in, or -1 if it belongs in the inventory. */
     static int wornPosition(int id, String name) {
-        if (id == ItemID.FLETCHING_KNIFE) {
-            return at(2, 0);
-        }
         if (id == ItemID.PENDANT_OF_ATES) {
             return at(1, 1);
         }

@@ -112,8 +112,9 @@ public class GearTest {
                 List.of("Graceful hood", "Graceful cape", "Graceful top", "Graceful legs", "Graceful boots");
         names.forEach(name -> assertTrue(name, BankLayout.wornPosition(0, name) >= 0));
         assertTrue(BankLayout.wornPosition(0, "Carpenter's gloves") >= 0);
-        assertTrue(BankLayout.wornPosition(ItemID.FLETCHING_KNIFE, "Fletching knife") >= 0);
         assertTrue(BankLayout.wornPosition(ItemID.PENDANT_OF_ATES, "Pendant of ates") >= 0);
         assertEquals(-1, BankLayout.wornPosition(ItemID.KNIFE, "Knife"));
+        // Wielding it gains nothing, so it is carried like any knife.
+        assertEquals(-1, BankLayout.wornPosition(ItemID.FLETCHING_KNIFE, "Fletching knife"));
     }
 }
