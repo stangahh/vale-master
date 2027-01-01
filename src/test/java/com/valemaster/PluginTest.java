@@ -314,19 +314,20 @@ public class PluginTest {
     }
 
     @Test
-    public void theSpoolStaysMarkedUntilEveryBowIsStrung() {
+    public void theSpoolIsMarkedOnlyUntilStringingIsUnderWay() {
         inventory(ItemID.LOG_BASKET_CLOSED, 1, ItemID.KNIFE, 1);
         bank(ItemID.MAPLE_LOGS, 500);
         tick();
         plugin.step = new Planner.Step(Planner.Action.BUILD, Site.SEVEN, 0);
-        plugin.step.stringing = 2;
+        plugin.step.stringing = 1;
 
-        plugin.cue = Planner.Cue.KEEP_RUNNING;
+        plugin.cue = Planner.Cue.FLETCH_NOW;
         plugin.updateUseItems();
         assertTrue(plugin.useItems.contains(ItemID.BOWSTRING_SPOOL));
+        assertEquals("String now. 1 bow", panel.detail(plugin.step));
 
-        // the totem is clicked first, so nothing is marked yet
-        plugin.cue = Planner.Cue.RUN;
+        // one choice in the dialog strings the rest
+        plugin.cue = Planner.Cue.KEEP_RUNNING;
         plugin.updateUseItems();
         assertFalse(plugin.useItems.contains(ItemID.BOWSTRING_SPOOL));
     }
