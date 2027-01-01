@@ -17,6 +17,8 @@ Go to the Auburn Valley and open your bank. Take what's outlined, then follow th
 
 Your bank shows only what you need: gear on the left, inventory on the right. It picks your best usable logs, any ready-made decorations, a knife, log basket, Pendant of Ates, Quetzal whistle and outfit. The button in the bank's title bar turns this view off.
 
+A filled item means a left click is enough. An outline alone means right-click it; the option to pick is coloured. When your bag is too full, what to bank is marked in orange.
+
 ![The bank laid out as a loadout, with everything to withdraw outlined](docs/bank.png)
 
 ## At the totems

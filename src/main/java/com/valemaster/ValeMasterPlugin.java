@@ -21,6 +21,7 @@ import net.runelite.api.GameObject;
 import net.runelite.api.GameState;
 import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
+import net.runelite.api.MenuEntry;
 import net.runelite.api.NPC;
 import net.runelite.api.NPCComposition;
 import net.runelite.api.ObjectComposition;
@@ -41,6 +42,7 @@ import net.runelite.api.events.MenuOpened;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.NpcDespawned;
 import net.runelite.api.events.NpcSpawned;
+import net.runelite.api.events.PostMenuSort;
 import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.events.WidgetLoaded;
 import net.runelite.api.gameval.AnimationID;
@@ -49,6 +51,7 @@ import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.Widget;
+import net.runelite.api.widgets.WidgetUtil;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
@@ -202,6 +205,19 @@ public class ValeMasterPlugin extends Plugin {
     private int tripLogs;
     /** How many logs the basket is being stocked to. */
     int basketGoal;
+    /** Items to bank to make room. */
+    final Set<Integer> junk = new LinkedHashSet<>();
+    /** The right-click options the guide wanted as of the last tick. */
+    private Map<String, List<String>> wantedNow = Map.of();
+    /** What a left click on each item does, as the menu under the mouse has shown. Learned again after a restart. */
+    private final Map<String, String> leftClicks = new HashMap<>();
+
+    private boolean knifeCarried;
+    private boolean stringsCarried;
+    /** Shortest Path's settings, read once a tick rather than every frame. */
+    private Color routeColor = Color.RED;
+
+    private final Set<String> routeHidden = new LinkedHashSet<>();
     /** Why there are no supplies, when there are none. */
     String shortfall;
 
@@ -301,6 +317,7 @@ public class ValeMasterPlugin extends Plugin {
         Map<Integer, Integer> carried = items(InventoryID.INV);
         items(InventoryID.WORN).forEach((id, quantity) -> carried.merge(id, quantity, Integer::sum));
         tracker.tick(inValley, carried);
+        readEachTick();
         if (basket.update(client.getTickCount(), items(InventoryID.INV), bankSeen ? bank : null, freeSlots() > 0)) {
             saveBasket();
         }
@@ -321,6 +338,7 @@ public class ValeMasterPlugin extends Plugin {
         crossed = crossing;
         findShortcuts(here);
         updateUseItems();
+        wantedNow = wantedOptions();
         if (filtering() && !Arrays.equals(layout, shownLayout)) {
             openBankFilter();
         }
@@ -639,6 +657,7 @@ public class ValeMasterPlugin extends Plugin {
         loadout.clear();
         withdraw.clear();
         cramped = false;
+        junk.clear();
         for (int id : equipment) {
             if (!carried.containsKey(id) && bank.containsKey(id)) {
                 // a new spool holds 250
@@ -688,20 +707,25 @@ public class ValeMasterPlugin extends Plugin {
         int pending = (int) totems.values().stream().filter(TotemState::pending).count();
 
         ItemContainer inventory = client.getItemContainer(InventoryID.INV);
-        int junk = inventory == null
-                ? 0
-                : (int) Arrays.stream(inventory.getItems())
-                        .filter(item -> item.getId() > 0
-                                && item.getId() != logId
-                                && !equipment.contains(item.getId())
-                                && supplies.tier.decorations.stream().noneMatch(d -> d.id == item.getId()))
-                        .count();
+        List<Integer> others = inventory == null
+                ? List.of()
+                : Arrays.stream(inventory.getItems())
+                        .map(Item::getId)
+                        .filter(id -> id > 0
+                                && id != logId
+                                && !equipment.contains(id)
+                                && supplies.tier.decorations.stream().noneMatch(d -> d.id == id))
+                        .collect(Collectors.toList());
         Map<Integer, Integer> available =
                 Gear.available(bank, carried, basket.count(logId), supplies.tier, config.method());
         // Offerings need somewhere to go once the first pile is picked up.
-        int otherSlots = slots.size() + junk + (carried.containsKey(ItemID.ENT_TOTEMS_LOOT) ? 0 : 1);
+        int otherSlots = slots.size() + others.size() + (carried.containsKey(ItemID.ENT_TOTEMS_LOOT) ? 0 : 1);
         cramped =
                 Gear.cramped(supplies, otherSlots, basketOwned, Gear.decorations(available, supplies.tier, fletching));
+        // Offerings are the point of the trip, so they are never something to bank away.
+        if (cramped) {
+            others.stream().filter(id -> id != ItemID.ENT_TOTEMS_LOOT).forEach(junk::add);
+        }
         Gear.Trip trip = Gear.trip(supplies, otherSlots, basketOwned, pending, available, fletching);
 
         trip.decorations.forEach((id, quantity) -> {
@@ -847,12 +871,77 @@ public class ValeMasterPlugin extends Plugin {
             // Worn it offers the destination itself, carried it has to be rubbed first.
             wanted.put(name(ItemID.PENDANT_OF_ATES), List.of("Rub", pendant.replaceFirst("^[^:]*: *(\\d+\\. *)?", "")));
         }
+        if (bankOpen()) {
+            withdraw.forEach((id, quantity) -> wanted.put(name(id), withdrawOptions(id, quantity)));
+            junk.forEach(id -> wanted.put(name(id), List.of("=Deposit-All")));
+        }
         return wanted;
     }
 
-    boolean knifeInBag() {
+    /** The Withdraw options that take the amount wanted. */
+    private List<String> withdrawOptions(int id, int quantity) {
+        if (step.action == Planner.Action.WITHDRAW_LOGS || quantity > 1 && quantity >= bank.getOrDefault(id, 0)) {
+            return List.of("=Withdraw-All");
+        }
+        if (quantity == 1 || quantity == 5 || quantity == 10) {
+            return List.of("=Withdraw-" + quantity);
+        }
+        // The amount last typed is offered by its number.
+        return List.of("=Withdraw-" + quantity, "=Withdraw-X");
+    }
+
+    /** Whether a left click on the item does what the step needs. */
+    boolean leftClickWorks(String where, int itemId) {
+        List<String> wanted = wantedNow.get(name(itemId));
+        // With no option called for, the plain click is the one to make.
+        return wanted == null || MenuHighlight.matches(leftClicks.getOrDefault(where + itemId, ""), wanted);
+    }
+
+    /** Only reads the menu, after anything such as Menu Entry Swapper has had its say. */
+    @Subscribe(priority = -2)
+    public void onPostMenuSort(PostMenuSort event) {
+        if (!inValley || client.isMenuOpen()) {
+            return;
+        }
+        MenuEntry[] entries = client.getMenu().getMenuEntries();
+        if (entries.length > 0) {
+            learnLeftClick(entries[entries.length - 1]);
+        }
+    }
+
+    void learnLeftClick(MenuEntry top) {
+        Widget widget = top.getWidget();
+        if (widget == null) {
+            return;
+        }
+        int itemId = top.getItemId() > 0 ? top.getItemId() : widget.getItemId();
+        if (itemId > 0) {
+            leftClicks.put(where(widget) + itemId, Text.removeTags(top.getOption()));
+        }
+    }
+
+    static String where(Widget widget) {
+        int group = WidgetUtil.componentToInterface(widget.getId());
+        return group == InterfaceID.BANKMAIN ? "bank:" : group == InterfaceID.WORNITEMS ? "worn:" : "bag:";
+    }
+
+    private void readEachTick() {
         Map<Integer, Integer> bag = items(InventoryID.INV);
-        return Gear.has(bag, ItemID.KNIFE, ItemID.FLETCHING_KNIFE);
+        knifeCarried = Gear.has(bag, ItemID.KNIFE, ItemID.FLETCHING_KNIFE);
+        stringsCarried = Gear.has(bag, ItemID.BOW_STRING);
+        // Shortest Path's own colour, so the line looks the way it has been set to.
+        Color colour = configManager.getConfiguration("shortestpath", "colourPath", Color.class);
+        routeColor = colour == null ? Color.RED : colour;
+        routeHidden.clear();
+        for (String setting : List.of("drawTiles", "drawMinimap", "drawMap")) {
+            if ("false".equals(configManager.getConfiguration("shortestpath", setting))) {
+                routeHidden.add(setting);
+            }
+        }
+    }
+
+    boolean knifeInBag() {
+        return knifeCarried;
     }
 
     /** The item in each inventory slot, in order. */
@@ -864,7 +953,7 @@ public class ValeMasterPlugin extends Plugin {
     }
 
     boolean stringsInBag() {
-        return Gear.has(items(InventoryID.INV), ItemID.BOW_STRING);
+        return stringsCarried;
     }
 
     /** Where the player stood at the last tick. */
@@ -892,15 +981,13 @@ public class ValeMasterPlugin extends Plugin {
         }
     }
 
-    /** Shortest Path's own colour, so the line looks the way it has been set to. */
     Color routeColor() {
-        Color colour = configManager.getConfiguration("shortestpath", "colourPath", Color.class);
-        return colour == null ? Color.RED : colour;
+        return routeColor;
     }
 
     /** Whether Shortest Path is set to draw there; it does unless turned off. */
     boolean routeDrawn(String setting) {
-        return !"false".equals(configManager.getConfiguration("shortestpath", setting));
+        return !routeHidden.contains(setting);
     }
 
     private boolean shortestPathEnabled() {

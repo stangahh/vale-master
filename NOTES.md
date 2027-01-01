@@ -21,6 +21,10 @@ Every step shows in several places, and a change tends to reach only some of the
 
 Nothing on screen should blink. A cue swap and a sudden trip to the bank each wait one tick, flowers are named only once their walk is measured, the route line and its teleports stay until a whole new route arrives, the line only moves forward, and an open bank tab keeps its shape while things are taken out. `SteadyTest` covers these.
 
+## Marks
+
+An item is filled when a left click does what the step needs and only outlined when it takes the right-click menu. The left click is read from the menu under the mouse (`PostMenuSort`), never changed, and is forgotten at restart.
+
 ## Game and RuneLite updates
 
 `GamevalLockTest` compares every gameval constant the plugin uses, and its in-game name, with `src/test/resources/gameval.lock`. After a failure, check the listed items in game, then run `./gradlew test -PupdateGamevalLock`. Run it too when you start or stop using a constant.

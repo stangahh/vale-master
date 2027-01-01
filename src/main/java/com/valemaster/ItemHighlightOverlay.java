@@ -7,10 +7,8 @@ import javax.inject.Inject;
 import net.runelite.api.Client;
 import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
-import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.widgets.WidgetItem;
-import net.runelite.api.widgets.WidgetUtil;
 import net.runelite.client.ui.overlay.WidgetItemOverlay;
 import net.runelite.client.ui.overlay.components.TextComponent;
 
@@ -28,6 +26,7 @@ class ItemHighlightOverlay extends WidgetItemOverlay {
     ItemHighlightOverlay() {
         showOnInventory();
         showOnBank();
+        showOnEquipment();
     }
 
     /** The first position of an item in the bank layout or the inventory. */
@@ -57,17 +56,27 @@ class ItemHighlightOverlay extends WidgetItemOverlay {
         if (!plugin.inValley) {
             return;
         }
-        boolean inBank = WidgetUtil.componentToInterface(item.getWidget().getId()) == InterfaceID.BANKMAIN;
+        String where = ValeMasterPlugin.where(item.getWidget());
+        boolean inBank = where.equals("bank:");
+        boolean worn = where.equals("worn:");
         Integer quantity = inBank ? plugin.withdraw.get(itemId) : null;
-        if (inBank ? quantity == null : !plugin.useItems.contains(itemId)) {
+        // Only the bag's own copy is in the way; the bank side of the screen counts as the bag.
+        boolean deposit = !inBank && !worn && plugin.bankOpen() && plugin.junk.contains(itemId);
+        if (inBank ? quantity == null : !deposit && !plugin.useItems.contains(itemId)) {
             return;
         }
-        // One mark per kind of item is enough. An unfiltered bank only lists each once.
-        if ((!inBank || plugin.filtering()) && item.getWidget().getIndex() != firstSlot(itemId, inBank)) {
+        // One mark per kind of item is enough. An unfiltered bank only lists each once, and a worn item is one.
+        if (!worn && (!inBank || plugin.filtering()) && item.getWidget().getIndex() != firstSlot(itemId, inBank)) {
             return;
         }
         Rectangle bounds = item.getCanvasBounds();
-        graphics.setColor(config.color());
+        Color colour = deposit ? Color.ORANGE : config.color();
+        // Filled: a left click does it. Outlined only: it takes the right-click menu.
+        if (plugin.leftClickWorks(where, itemId)) {
+            graphics.setColor(new Color(colour.getRed(), colour.getGreen(), colour.getBlue(), 60));
+            graphics.fill(bounds);
+        }
+        graphics.setColor(colour);
         graphics.draw(bounds);
         if (inBank) {
             TextComponent text = new TextComponent();

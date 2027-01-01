@@ -11,7 +11,7 @@ import net.runelite.client.util.Text;
 
 /** Colours the right-click options the guide wants used. It only recolours: nothing is added, moved or removed. */
 class MenuHighlight {
-    /** wanted maps a name to the starts of the options to colour. */
+    /** wanted maps a name to the options to colour: how each starts, or "=" and the whole of it. */
     static void apply(MenuEntry[] entries, Map<String, List<String>> wanted, Color color) {
         for (MenuEntry entry : entries) {
             List<String> options = wanted.get(Text.removeTags(entry.getTarget()));
@@ -43,7 +43,7 @@ class MenuHighlight {
     /** Colours every wanted option at or under this entry, and each entry on the way down to one. */
     private static boolean path(MenuEntry entry, List<String> options, Color color) {
         String option = Text.removeTags(entry.getOption());
-        boolean wanted = options.stream().anyMatch(option::startsWith);
+        boolean wanted = matches(option, options);
         if (entry.getSubMenu() != null) {
             for (MenuEntry sub : entry.getSubMenu().getMenuEntries()) {
                 // not short-circuited: every branch gets coloured
@@ -54,6 +54,10 @@ class MenuHighlight {
             colour(entry, color);
         }
         return wanted;
+    }
+
+    static boolean matches(String option, List<String> wanted) {
+        return wanted.stream().anyMatch(w -> w.startsWith("=") ? option.equals(w.substring(1)) : option.startsWith(w));
     }
 
     private static void colour(MenuEntry entry, Color color) {

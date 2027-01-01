@@ -19,6 +19,8 @@ import net.runelite.api.TileObject;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.gameval.ItemID;
+import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayPosition;
@@ -36,6 +38,9 @@ class SceneOverlay extends Overlay {
 
     @Inject
     private ValeMasterConfig config;
+
+    @Inject
+    private ItemManager itemManager;
 
     SceneOverlay() {
         setPosition(OverlayPosition.DYNAMIC);
@@ -58,6 +63,7 @@ class SceneOverlay extends Overlay {
                 String label = step.action.name().charAt(0)
                         + step.action.name().substring(1).toLowerCase();
                 outline(graphics, object.getConvexHull(), label, object);
+                icon(graphics, object, iconFor(step));
             }
         }
         Player player = client.getLocalPlayer();
@@ -125,9 +131,44 @@ class SceneOverlay extends Overlay {
                                 < booth.getWorldLocation().distanceTo(end))) {
             if (banker.getConvexHull() != null) {
                 OverlayUtil.renderPolygon(graphics, banker.getConvexHull(), config.color());
+                OverlayUtil.renderActorOverlayImage(
+                        graphics, banker, itemManager.getImage(bankIcon()), config.color(), banker.getLogicalHeight());
             }
         } else if (booth != null) {
             outline(graphics, booth.getConvexHull(), "Bank", booth);
+            icon(graphics, booth, bankIcon());
+        }
+    }
+
+    private int bankIcon() {
+        return plugin.supplies == null ? ItemID.KNIFE : plugin.supplies.tier.logId;
+    }
+
+    /** What is used on the totem or pile, or -1 where there is nothing to do but wait. */
+    private int iconFor(Planner.Step step) {
+        Gear.Supplies supplies = plugin.supplies;
+        switch (step.action) {
+            case BUILD:
+            case WITHDRAW_LOGS:
+                return supplies == null ? -1 : supplies.tier.logId;
+            case CARVE:
+            case FLETCH:
+                return ItemID.KNIFE;
+            case STRING:
+                return ItemID.BOW_STRING;
+            case DECORATE:
+                return supplies == null ? -1 : supplies.decoration.id;
+            case COLLECT:
+                return ItemID.ENT_TOTEMS_LOOT;
+            default:
+                return -1;
+        }
+    }
+
+    private void icon(Graphics2D graphics, GameObject object, int itemId) {
+        if (itemId > 0) {
+            OverlayUtil.renderImageLocation(
+                    client, graphics, object.getLocalLocation(), itemManager.getImage(itemId), 200);
         }
     }
 
