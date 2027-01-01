@@ -215,8 +215,10 @@ public class ValeMasterPlugin extends Plugin {
     /** What a left click on each item does, as the menu under the mouse has shown. Learned again after a restart. */
     private final Map<String, String> leftClicks = new HashMap<>();
 
-    /** The inventory and knife as of the last tick, for the icons over targets. */
-    int[] slots = new int[0];
+    /** The decoration the totem takes next, or -1 with none in the bag. */
+    int decoration = -1;
+
+    private Site decorating;
 
     int knife = ItemID.KNIFE;
 
@@ -346,6 +348,7 @@ public class ValeMasterPlugin extends Plugin {
         crossed = crossing;
         findShortcuts(here);
         updateUseItems();
+        pickDecoration();
         wantedNow = wantedOptions();
         if (filtering() && !Arrays.equals(layout, shownLayout)) {
             openBankFilter();
@@ -999,12 +1002,24 @@ public class ValeMasterPlugin extends Plugin {
         return group == InterfaceID.BANKMAIN ? "bank:" : group == InterfaceID.WORNITEMS ? "worn:" : "bag:";
     }
 
+    /** Once a totem has its first decoration, the game keeps to that kind for as long as it lasts. */
+    private void pickDecoration() {
+        int[] order = supplies == null ? new int[0] : Planner.decorationOrder(bag(), supplies.tier);
+        boolean under = step.action == Planner.Action.DECORATE
+                && step.site == decorating
+                && totems.get(step.site).decorations > 0
+                && Arrays.stream(order).anyMatch(id -> id == decoration);
+        if (!under) {
+            decorating = step.site;
+            decoration = order.length > 0 ? order[0] : -1;
+        }
+    }
+
     private void readEachTick() {
         Map<Integer, Integer> bag = items(InventoryID.INV);
         knifeCarried = Gear.has(bag, ItemID.KNIFE, ItemID.FLETCHING_KNIFE);
         stringsCarried = Gear.has(bag, ItemID.BOW_STRING);
-        slots = bag();
-        knife = Planner.knife(slots, Gear.has(items(InventoryID.WORN), ItemID.FLETCHING_KNIFE));
+        knife = Planner.knife(bag(), Gear.has(items(InventoryID.WORN), ItemID.FLETCHING_KNIFE));
         // Shortest Path's own colour, so the line looks the way it has been set to.
         Color colour = configManager.getConfiguration("shortestpath", "colourPath", Color.class);
         routeColor = colour == null ? Color.RED : colour;

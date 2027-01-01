@@ -1,5 +1,6 @@
 package com.valemaster;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -58,12 +59,14 @@ public class ClicksTest {
         assertEquals(ItemID.KNIFE, Planner.knife(bag, true));
         assertEquals(ItemID.FLETCHING_KNIFE, Planner.knife(new int[0], true));
         assertEquals(ItemID.FLETCHING_KNIFE, Planner.knife(new int[] {ItemID.FLETCHING_KNIFE}, false));
+    }
 
+    @Test
+    public void aTotemTakesAllOfTheFirstKindBeforeTheNext() {
         Tier tier = Tier.values()[0];
-        int second = tier.decorations.get(tier.decorations.size() - 1).id;
-        int first = tier.decorations.get(0).id;
-        assertEquals(second, Planner.nextDecoration(new int[] {ItemID.KNIFE, second, first}, tier));
-        assertEquals(-1, Planner.nextDecoration(bag, tier));
+        int a = tier.decorations.get(tier.decorations.size() - 1).id;
+        int b = tier.decorations.get(0).id;
+        assertArrayEquals(new int[] {a, a, b, b}, Planner.decorationOrder(new int[] {ItemID.KNIFE, a, b, a, b}, tier));
     }
 
     @Test

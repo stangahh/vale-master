@@ -70,14 +70,21 @@ final class Planner {
         return fletchingKnifeWorn && !has(bag, ItemID.KNIFE) ? ItemID.FLETCHING_KNIFE : ItemID.KNIFE;
     }
 
-    /** The decoration the totem takes next, which is the first in the bag, or -1 with none there. */
-    static int nextDecoration(int[] bag, Tier tier) {
+    /**
+     * The decorations in the bag in the order a totem takes them: every one of the kind that comes first, then every
+     * one of the next kind. The order of the slots decides only which kind is first.
+     */
+    static int[] decorationOrder(int[] bag, Tier tier) {
+        Map<Integer, Integer> kinds = new java.util.LinkedHashMap<>();
         for (int id : bag) {
             if (tier.decorations.stream().anyMatch(d -> d.id == id)) {
-                return id;
+                kinds.merge(id, 1, Integer::sum);
             }
         }
-        return -1;
+        return kinds.entrySet().stream()
+                .flatMapToInt(kind ->
+                        java.util.stream.IntStream.generate(kind::getKey).limit(kind.getValue()))
+                .toArray();
     }
 
     private static boolean has(int[] bag, int item) {
@@ -229,8 +236,8 @@ final class Planner {
     }
 
     /**
-     * Adds any stringing to a step, once nothing the next totem needs is left to fletch. The totem takes the
-     * decorations that come first in the bag, so only the unstrung bows among those want a string.
+     * Adds any stringing to a step, once nothing the next totem needs is left to fletch. Only the unstrung bows the
+     * totem would take want a string.
      *
      * @param bag the item in each inventory slot, in order
      */
@@ -244,16 +251,10 @@ final class Planner {
         }
         boolean waiting = step.action == Action.WAIT || !totem.pending();
         int needed = waiting ? 4 : 4 - totem.decorations;
-        int unstrung = 0;
-        for (int i = 0; i < bag.length && needed > 0; i++) {
-            int id = bag[i];
-            if (tier.decorations.stream().anyMatch(d -> d.id == id)) {
-                needed--;
-                if (tier.unstrung().stream().anyMatch(d -> d.id == id)) {
-                    unstrung++;
-                }
-            }
-        }
+        int unstrung = (int) java.util.Arrays.stream(decorationOrder(bag, tier))
+                .limit(needed)
+                .filter(id -> tier.unstrung().stream().anyMatch(d -> d.id == id))
+                .count();
         int count = Math.max(0, Math.min(unstrung, strings));
         if (count == 0) {
             return step;

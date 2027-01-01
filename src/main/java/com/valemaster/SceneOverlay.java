@@ -152,8 +152,7 @@ class SceneOverlay extends Overlay {
                     return -1;
                 }
                 // Before any are made, show what is to be made.
-                int next = Planner.nextDecoration(plugin.slots, supplies.tier);
-                return next > 0 ? next : supplies.decoration.id;
+                return plugin.decoration > 0 ? plugin.decoration : supplies.decoration.id;
             case COLLECT:
                 return ItemID.ENT_TOTEMS_LOOT;
             default:
