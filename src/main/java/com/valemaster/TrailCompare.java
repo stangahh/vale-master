@@ -140,9 +140,17 @@ final class TrailCompare {
 
     /** Whether the line still ahead teleports by way of something whose description has this word, in lower case. */
     boolean uses(String word, WorldPoint player) {
+        return jump(word, player) != null;
+    }
+
+    /** The description of that teleport, or null if the line ahead has none. */
+    String jump(String word, WorldPoint player) {
         return jumps.entrySet().stream()
-                .anyMatch(jump -> ahead(player).contains(jump.getKey())
-                        && jump.getValue().toLowerCase().contains(word));
+                .filter(jump -> ahead(player).contains(jump.getKey())
+                        && jump.getValue().toLowerCase().contains(word))
+                .map(Map.Entry::getValue)
+                .findFirst()
+                .orElse(null);
     }
 
     private List<WorldPoint> direct() {
