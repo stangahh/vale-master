@@ -7,12 +7,14 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import javax.inject.Inject;
 import net.runelite.api.ChatMessageType;
@@ -21,6 +23,8 @@ import net.runelite.api.GameObject;
 import net.runelite.api.GameState;
 import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
+import net.runelite.api.MenuAction;
+import net.runelite.api.MenuEntry;
 import net.runelite.api.NPC;
 import net.runelite.api.NPCComposition;
 import net.runelite.api.ObjectComposition;
@@ -41,6 +45,7 @@ import net.runelite.api.events.MenuOpened;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.NpcDespawned;
 import net.runelite.api.events.NpcSpawned;
+import net.runelite.api.events.PostMenuSort;
 import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.events.WidgetLoaded;
 import net.runelite.api.gameval.AnimationID;
@@ -49,6 +54,7 @@ import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.Widget;
+import net.runelite.api.widgets.WidgetUtil;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
@@ -202,6 +208,26 @@ public class ValeMasterPlugin extends Plugin {
     private int tripLogs;
     /** How many logs the basket is being stocked to. */
     int basketGoal;
+    /** Items to bank to make room. */
+    final Set<Integer> junk = new LinkedHashSet<>();
+    /** The right-click options the guide wanted as of the last tick. */
+    private Map<String, List<String>> wantedNow = Map.of();
+    /** What a left click on each item does, as the menu under the mouse has shown. Learned again after a restart. */
+    private final Map<String, String> leftClicks = new HashMap<>();
+
+    /** The decoration the totem takes next, or -1 with none in the bag. */
+    int decoration = -1;
+
+    private Site decorating;
+
+    int knife = ItemID.KNIFE;
+
+    private boolean knifeCarried;
+    private boolean stringsCarried;
+    /** Shortest Path's settings, read once a tick rather than every frame. */
+    private Color routeColor = Color.RED;
+
+    private final Set<String> routeHidden = new LinkedHashSet<>();
     /** Why there are no supplies, when there are none. */
     String shortfall;
 
@@ -301,6 +327,7 @@ public class ValeMasterPlugin extends Plugin {
         Map<Integer, Integer> carried = items(InventoryID.INV);
         items(InventoryID.WORN).forEach((id, quantity) -> carried.merge(id, quantity, Integer::sum));
         tracker.tick(inValley, carried);
+        readEachTick();
         if (basket.update(client.getTickCount(), items(InventoryID.INV), bankSeen ? bank : null, freeSlots() > 0)) {
             saveBasket();
         }
@@ -321,6 +348,8 @@ public class ValeMasterPlugin extends Plugin {
         crossed = crossing;
         findShortcuts(here);
         updateUseItems();
+        pickDecoration();
+        wantedNow = wantedOptions();
         if (filtering() && !Arrays.equals(layout, shownLayout)) {
             openBankFilter();
         }
@@ -639,6 +668,7 @@ public class ValeMasterPlugin extends Plugin {
         loadout.clear();
         withdraw.clear();
         cramped = false;
+        junk.clear();
         for (int id : equipment) {
             if (!carried.containsKey(id) && bank.containsKey(id)) {
                 // a new spool holds 250
@@ -688,20 +718,25 @@ public class ValeMasterPlugin extends Plugin {
         int pending = (int) totems.values().stream().filter(TotemState::pending).count();
 
         ItemContainer inventory = client.getItemContainer(InventoryID.INV);
-        int junk = inventory == null
-                ? 0
-                : (int) Arrays.stream(inventory.getItems())
-                        .filter(item -> item.getId() > 0
-                                && item.getId() != logId
-                                && !equipment.contains(item.getId())
-                                && supplies.tier.decorations.stream().noneMatch(d -> d.id == item.getId()))
-                        .count();
+        List<Integer> others = inventory == null
+                ? List.of()
+                : Arrays.stream(inventory.getItems())
+                        .map(Item::getId)
+                        .filter(id -> id > 0
+                                && id != logId
+                                && !equipment.contains(id)
+                                && supplies.tier.decorations.stream().noneMatch(d -> d.id == id))
+                        .collect(Collectors.toList());
         Map<Integer, Integer> available =
                 Gear.available(bank, carried, basket.count(logId), supplies.tier, config.method());
         // Offerings need somewhere to go once the first pile is picked up.
-        int otherSlots = slots.size() + junk + (carried.containsKey(ItemID.ENT_TOTEMS_LOOT) ? 0 : 1);
+        int otherSlots = slots.size() + others.size() + (carried.containsKey(ItemID.ENT_TOTEMS_LOOT) ? 0 : 1);
         cramped =
                 Gear.cramped(supplies, otherSlots, basketOwned, Gear.decorations(available, supplies.tier, fletching));
+        // Offerings are the point of the trip, so they are never something to bank away.
+        if (cramped) {
+            others.stream().filter(id -> id != ItemID.ENT_TOTEMS_LOOT).forEach(junk::add);
+        }
         Gear.Trip trip = Gear.trip(supplies, otherSlots, basketOwned, pending, available, fletching);
 
         trip.decorations.forEach((id, quantity) -> {
@@ -763,11 +798,77 @@ public class ValeMasterPlugin extends Plugin {
         }
     }
 
-    @Subscribe
+    /** Runs after other plugins have built the menu. */
+    @Subscribe(priority = -1)
     public void onMenuOpened(MenuOpened event) {
         Map<String, List<String>> wanted = wantedOptions();
         MenuHighlight.describe(event.getMenuEntries(), wanted).forEach(menu -> tracker.log("menu " + menu));
         MenuHighlight.apply(event.getMenuEntries(), wanted, config.color());
+        colourTargets(event.getMenuEntries());
+    }
+
+    private static final Set<MenuAction> OBJECT_OPTIONS = EnumSet.of(
+            MenuAction.GAME_OBJECT_FIRST_OPTION,
+            MenuAction.GAME_OBJECT_SECOND_OPTION,
+            MenuAction.GAME_OBJECT_THIRD_OPTION,
+            MenuAction.GAME_OBJECT_FOURTH_OPTION,
+            MenuAction.GAME_OBJECT_FIFTH_OPTION);
+
+    /** The option on the totem, pile, booth or banker that the guide is sending the player to. */
+    private void colourTargets(MenuEntry[] entries) {
+        Player player = client.getLocalPlayer();
+        if (!inValley || step == null || player == null) {
+            return;
+        }
+        if (bankNext()) {
+            Object bank = bankTarget(player.getWorldLocation());
+            if (bank instanceof NPC) {
+                MenuHighlight.apply(entries, entry -> entry.getNpc() == bank, "Bank", config.color());
+            } else if (bank != null) {
+                MenuHighlight.apply(entries, on((GameObject) bank), "Bank", config.color());
+            }
+        } else if (step.site != null) {
+            // Carving has its own window, so only these are options on an object.
+            boolean collect = step.action == Planner.Action.COLLECT;
+            String option = collect
+                    ? "Claim"
+                    : step.action == Planner.Action.BUILD
+                            ? "Build"
+                            : step.action == Planner.Action.DECORATE ? "Decorate" : null;
+            GameObject object = (collect ? offeringObjects : totemObjects).get(step.site);
+            if (option != null && object != null) {
+                MenuHighlight.apply(entries, on(object), option, config.color());
+            }
+        }
+    }
+
+    /** Matches menu entries on this object and no other of its kind. */
+    private static Predicate<MenuEntry> on(GameObject object) {
+        return entry -> OBJECT_OPTIONS.contains(entry.getType())
+                && entry.getIdentifier() == object.getId()
+                && entry.getParam0() == object.getSceneMinLocation().getX()
+                && entry.getParam1() == object.getSceneMinLocation().getY();
+    }
+
+    boolean bankNext() {
+        return step.action == Planner.Action.BANK || step.action == Planner.Action.WITHDRAW_LOGS && !bankOpen();
+    }
+
+    /** The booth or banker the line leads to, or the nearest one without a line: a GameObject, an NPC or null. */
+    Object bankTarget(WorldPoint from) {
+        List<WorldPoint> path = trailCompare.ahead(from);
+        WorldPoint end = path.isEmpty() ? from : path.get(path.size() - 1);
+        GameObject booth = bankObjects.stream()
+                .min(Comparator.comparingInt(object -> object.getWorldLocation().distanceTo(end)))
+                .orElse(null);
+        NPC banker = bankers.stream()
+                .min(Comparator.comparingInt(npc -> npc.getWorldLocation().distanceTo(end)))
+                .orElse(null);
+        boolean nearer = banker != null
+                && (booth == null
+                        || banker.getWorldLocation().distanceTo(end)
+                                < booth.getWorldLocation().distanceTo(end));
+        return nearer ? banker : booth;
     }
 
     /** Looks for the object of each shortcut on the line, beside where it is used from. */
@@ -847,12 +948,91 @@ public class ValeMasterPlugin extends Plugin {
             // Worn it offers the destination itself, carried it has to be rubbed first.
             wanted.put(name(ItemID.PENDANT_OF_ATES), List.of("Rub", pendant.replaceFirst("^[^:]*: *(\\d+\\. *)?", "")));
         }
+        if (bankOpen()) {
+            withdraw.forEach((id, quantity) -> wanted.put(name(id), withdrawOptions(id, quantity)));
+            junk.forEach(id -> wanted.put(name(id), List.of("=Deposit-All")));
+        }
         return wanted;
     }
 
-    boolean knifeInBag() {
+    /** The Withdraw options that take the amount wanted. */
+    private List<String> withdrawOptions(int id, int quantity) {
+        if (step.action == Planner.Action.WITHDRAW_LOGS || quantity > 1 && quantity >= bank.getOrDefault(id, 0)) {
+            return List.of("=Withdraw-All");
+        }
+        if (quantity == 1 || quantity == 5 || quantity == 10) {
+            return List.of("=Withdraw-" + quantity);
+        }
+        // The amount last typed is offered by its number.
+        return List.of("=Withdraw-" + quantity, "?=Withdraw-X");
+    }
+
+    /** Whether a left click on the item does what the step needs. */
+    boolean leftClickWorks(String where, int itemId) {
+        List<String> wanted = wantedNow.get(name(itemId));
+        // With no option called for, the plain click is the one to make.
+        return wanted == null || MenuHighlight.matches(leftClicks.getOrDefault(where + itemId, ""), wanted);
+    }
+
+    /** Only reads the menu, after anything such as Menu Entry Swapper has had its say. */
+    @Subscribe(priority = -2)
+    public void onPostMenuSort(PostMenuSort event) {
+        if (!inValley || client.isMenuOpen()) {
+            return;
+        }
+        MenuEntry[] entries = client.getMenu().getMenuEntries();
+        if (entries.length > 0) {
+            learnLeftClick(entries[entries.length - 1]);
+        }
+    }
+
+    void learnLeftClick(MenuEntry top) {
+        Widget widget = top.getWidget();
+        if (widget == null) {
+            return;
+        }
+        int itemId = top.getItemId() > 0 ? top.getItemId() : widget.getItemId();
+        if (itemId > 0) {
+            leftClicks.put(where(widget) + itemId, Text.removeTags(top.getOption()));
+        }
+    }
+
+    static String where(Widget widget) {
+        int group = WidgetUtil.componentToInterface(widget.getId());
+        return group == InterfaceID.BANKMAIN ? "bank:" : group == InterfaceID.WORNITEMS ? "worn:" : "bag:";
+    }
+
+    /** Once a totem has its first decoration, the game keeps to that kind for as long as it lasts. */
+    private void pickDecoration() {
+        int[] order = supplies == null ? new int[0] : Planner.decorationOrder(bag(), supplies.tier);
+        boolean under = step.action == Planner.Action.DECORATE
+                && step.site == decorating
+                && totems.get(step.site).decorations > 0
+                && Arrays.stream(order).anyMatch(id -> id == decoration);
+        if (!under) {
+            decorating = step.site;
+            decoration = order.length > 0 ? order[0] : -1;
+        }
+    }
+
+    private void readEachTick() {
         Map<Integer, Integer> bag = items(InventoryID.INV);
-        return Gear.has(bag, ItemID.KNIFE, ItemID.FLETCHING_KNIFE);
+        knifeCarried = Gear.has(bag, ItemID.KNIFE, ItemID.FLETCHING_KNIFE);
+        stringsCarried = Gear.has(bag, ItemID.BOW_STRING);
+        knife = Planner.knife(bag(), Gear.has(items(InventoryID.WORN), ItemID.FLETCHING_KNIFE));
+        // Shortest Path's own colour, so the line looks the way it has been set to.
+        Color colour = configManager.getConfiguration("shortestpath", "colourPath", Color.class);
+        routeColor = colour == null ? Color.RED : colour;
+        routeHidden.clear();
+        for (String setting : List.of("drawTiles", "drawMinimap", "drawMap")) {
+            if ("false".equals(configManager.getConfiguration("shortestpath", setting))) {
+                routeHidden.add(setting);
+            }
+        }
+    }
+
+    boolean knifeInBag() {
+        return knifeCarried;
     }
 
     /** The item in each inventory slot, in order. */
@@ -864,7 +1044,7 @@ public class ValeMasterPlugin extends Plugin {
     }
 
     boolean stringsInBag() {
-        return Gear.has(items(InventoryID.INV), ItemID.BOW_STRING);
+        return stringsCarried;
     }
 
     /** Where the player stood at the last tick. */
@@ -892,15 +1072,13 @@ public class ValeMasterPlugin extends Plugin {
         }
     }
 
-    /** Shortest Path's own colour, so the line looks the way it has been set to. */
     Color routeColor() {
-        Color colour = configManager.getConfiguration("shortestpath", "colourPath", Color.class);
-        return colour == null ? Color.RED : colour;
+        return routeColor;
     }
 
     /** Whether Shortest Path is set to draw there; it does unless turned off. */
     boolean routeDrawn(String setting) {
-        return !"false".equals(configManager.getConfiguration("shortestpath", setting));
+        return !routeHidden.contains(setting);
     }
 
     private boolean shortestPathEnabled() {

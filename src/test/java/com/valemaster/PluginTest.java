@@ -314,8 +314,10 @@ public class PluginTest {
         tick();
 
         inventory(ItemID.MAPLE_LOGS, 1);
+        tick();
         assertEquals("You need a knife in your bag to fletch", panel.warning(fletch));
         inventory(ItemID.MAPLE_LOGS, 1, ItemID.KNIFE, 1);
+        tick();
         assertFalse("You need a knife in your bag to fletch".equals(panel.warning(fletch)));
     }
 

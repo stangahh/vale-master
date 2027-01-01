@@ -3,6 +3,7 @@ package com.valemaster;
 import java.util.List;
 import java.util.Map;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.gameval.ItemID;
 
 /** Works out the single next thing to do. Has no client access, so it can be tested. */
 final class Planner {
@@ -59,6 +60,35 @@ final class Planner {
      */
     static boolean hold(Action before, Action now) {
         return now == Action.BANK && before != null && before != Action.BANK;
+    }
+
+    /** The knife the player brought: one in the bag before a wielded one, the fletching knife before a plain one. */
+    static int knife(int[] bag, boolean fletchingKnifeWorn) {
+        if (has(bag, ItemID.FLETCHING_KNIFE)) {
+            return ItemID.FLETCHING_KNIFE;
+        }
+        return fletchingKnifeWorn && !has(bag, ItemID.KNIFE) ? ItemID.FLETCHING_KNIFE : ItemID.KNIFE;
+    }
+
+    /**
+     * The decorations in the bag in the order a totem takes them: every one of the kind that comes first, then every
+     * one of the next kind. The order of the slots decides only which kind is first.
+     */
+    static int[] decorationOrder(int[] bag, Tier tier) {
+        Map<Integer, Integer> kinds = new java.util.LinkedHashMap<>();
+        for (int id : bag) {
+            if (tier.decorations.stream().anyMatch(d -> d.id == id)) {
+                kinds.merge(id, 1, Integer::sum);
+            }
+        }
+        return kinds.entrySet().stream()
+                .flatMapToInt(kind ->
+                        java.util.stream.IntStream.generate(kind::getKey).limit(kind.getValue()))
+                .toArray();
+    }
+
+    private static boolean has(int[] bag, int item) {
+        return java.util.Arrays.stream(bag).anyMatch(id -> id == item);
     }
 
     static final class Step {
@@ -206,8 +236,8 @@ final class Planner {
     }
 
     /**
-     * Adds any stringing to a step, once nothing the next totem needs is left to fletch. The totem takes the
-     * decorations that come first in the bag, so only the unstrung bows among those want a string.
+     * Adds any stringing to a step, once nothing the next totem needs is left to fletch. Only the unstrung bows the
+     * totem would take want a string.
      *
      * @param bag the item in each inventory slot, in order
      */
@@ -221,16 +251,10 @@ final class Planner {
         }
         boolean waiting = step.action == Action.WAIT || !totem.pending();
         int needed = waiting ? 4 : 4 - totem.decorations;
-        int unstrung = 0;
-        for (int i = 0; i < bag.length && needed > 0; i++) {
-            int id = bag[i];
-            if (tier.decorations.stream().anyMatch(d -> d.id == id)) {
-                needed--;
-                if (tier.unstrung().stream().anyMatch(d -> d.id == id)) {
-                    unstrung++;
-                }
-            }
-        }
+        int unstrung = (int) java.util.Arrays.stream(decorationOrder(bag, tier))
+                .limit(needed)
+                .filter(id -> tier.unstrung().stream().anyMatch(d -> d.id == id))
+                .count();
         int count = Math.max(0, Math.min(unstrung, strings));
         if (count == 0) {
             return step;

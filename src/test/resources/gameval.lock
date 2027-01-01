@@ -11,6 +11,7 @@ InterfaceID.QuetzalMenu.ICONS=0x036a_000c
 InterfaceID.QuetzalwhistleMenu.ICONS=0x03b5_000c
 InterfaceID.Skillmulti.A=0x010e_000f
 InterfaceID.Skillmulti.TITLE=0x010e_0005
+InterfaceID.WORNITEMS=387
 InterfaceID.Worldmap.MAP_CONTAINER=0x0253_0007
 InventoryID.BANK=95
 InventoryID.INV=93

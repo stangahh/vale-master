@@ -5,7 +5,6 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.Shape;
-import java.util.Comparator;
 import java.util.List;
 import javax.inject.Inject;
 import net.runelite.api.Animation;
@@ -19,6 +18,8 @@ import net.runelite.api.TileObject;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.gameval.ItemID;
+import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayPosition;
@@ -37,6 +38,9 @@ class SceneOverlay extends Overlay {
     @Inject
     private ValeMasterConfig config;
 
+    @Inject
+    private ItemManager itemManager;
+
     SceneOverlay() {
         setPosition(OverlayPosition.DYNAMIC);
         // Below the interfaces, so the bank and other windows cover these.
@@ -49,7 +53,7 @@ class SceneOverlay extends Overlay {
         if (!plugin.inValley || step == null) {
             return null;
         }
-        if (step.action == Planner.Action.BANK || step.action == Planner.Action.WITHDRAW_LOGS && !plugin.bankOpen()) {
+        if (plugin.bankNext()) {
             bank(graphics);
         } else if (step.site != null) {
             boolean collect = step.action == Planner.Action.COLLECT;
@@ -58,6 +62,7 @@ class SceneOverlay extends Overlay {
                 String label = step.action.name().charAt(0)
                         + step.action.name().substring(1).toLowerCase();
                 outline(graphics, object.getConvexHull(), label, object);
+                icon(graphics, object, iconFor(step));
             }
         }
         Player player = client.getLocalPlayer();
@@ -111,23 +116,47 @@ class SceneOverlay extends Overlay {
         if (player == null) {
             return;
         }
-        List<WorldPoint> path = plugin.trailCompare.ahead(player.getWorldLocation());
-        WorldPoint end = path.isEmpty() ? player.getWorldLocation() : path.get(path.size() - 1);
-        GameObject booth = plugin.bankObjects.stream()
-                .min(Comparator.comparingInt(object -> object.getWorldLocation().distanceTo(end)))
-                .orElse(null);
-        NPC banker = plugin.bankers.stream()
-                .min(Comparator.comparingInt(npc -> npc.getWorldLocation().distanceTo(end)))
-                .orElse(null);
-        if (banker != null
-                && (booth == null
-                        || banker.getWorldLocation().distanceTo(end)
-                                < booth.getWorldLocation().distanceTo(end))) {
+        Object target = plugin.bankTarget(player.getWorldLocation());
+        if (target instanceof NPC) {
+            NPC banker = (NPC) target;
             if (banker.getConvexHull() != null) {
                 OverlayUtil.renderPolygon(graphics, banker.getConvexHull(), config.color());
             }
-        } else if (booth != null) {
+        } else if (target != null) {
+            GameObject booth = (GameObject) target;
             outline(graphics, booth.getConvexHull(), "Bank", booth);
+        }
+    }
+
+    /** What is used on the totem or pile, or -1 where there is nothing to do but wait. */
+    private int iconFor(Planner.Step step) {
+        Gear.Supplies supplies = plugin.supplies;
+        switch (step.action) {
+            case BUILD:
+            case WITHDRAW_LOGS:
+                return supplies == null ? -1 : supplies.tier.logId;
+            case CARVE:
+            case FLETCH:
+                return plugin.knife;
+            case STRING:
+                return ItemID.BOW_STRING;
+            case DECORATE:
+                if (supplies == null) {
+                    return -1;
+                }
+                // Before any are made, show what is to be made.
+                return plugin.decoration > 0 ? plugin.decoration : supplies.decoration.id;
+            case COLLECT:
+                return ItemID.ENT_TOTEMS_LOOT;
+            default:
+                return -1;
+        }
+    }
+
+    private void icon(Graphics2D graphics, GameObject object, int itemId) {
+        if (itemId > 0) {
+            OverlayUtil.renderImageLocation(
+                    client, graphics, object.getLocalLocation(), itemManager.getImage(itemId), 200);
         }
     }
 

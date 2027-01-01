@@ -757,9 +757,9 @@ public class PlannerTest {
         int done = ItemID.MAGIC_LONGBOW;
         Planner.Step build = new Planner.Step(Planner.Action.BUILD, Site.SEVEN, 0, 5);
 
-        // the totem takes the first four decorations in the bag, whatever else is there
+        // the totem takes every decoration of the first kind, here the unstrung bows
         int[] mixed = {ItemID.KNIFE, u, done, -1, u, done, u, u};
-        assertEquals(2, Planner.string(build, empty, Tier.MAGIC, BANK, mixed, 100).stringing);
+        assertEquals(4, Planner.string(build, empty, Tier.MAGIC, BANK, mixed, 100).stringing);
         assertEquals(1, Planner.string(build, empty, Tier.MAGIC, BANK, mixed, 1).stringing);
         int[] strungFirst = {done, done, done, done, u, u};
         assertEquals(0, Planner.string(build, empty, Tier.MAGIC, BANK, strungFirst, 100).stringing);

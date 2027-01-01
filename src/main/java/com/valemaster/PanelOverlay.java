@@ -3,6 +3,7 @@ package com.valemaster;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
+import java.util.Map;
 import java.util.stream.Collectors;
 import javax.inject.Inject;
 import net.runelite.api.coords.WorldPoint;
@@ -47,6 +48,18 @@ class PanelOverlay extends OverlayPanel {
         boolean ready = plugin.cue == Planner.Cue.NONE && step.action == Planner.Action.BUILD && step.toFletch == 0;
         Color first = plugin.cue == Planner.Cue.FLETCH_NOW || ready ? Color.GREEN : grey;
         line(detail, first, grey);
+        if (plugin.cue == Planner.Cue.NONE && plugin.trailRoute.shown().isEmpty()) {
+            String then = then(step, plugin.totems);
+            if (then != null) {
+                panelComponent
+                        .getChildren()
+                        .add(LineComponent.builder()
+                                .left(then)
+                                .leftColor(Color.GRAY)
+                                .leftFont(FontManager.getRunescapeSmallFont())
+                                .build());
+            }
+        }
         String warning = warning(step);
         line(warning, Color.ORANGE, Color.ORANGE);
         if (plugin.tracker.enabled()) {
@@ -160,7 +173,12 @@ class PanelOverlay extends OverlayPanel {
             case WITHDRAW_LOGS:
                 return "Basket has " + plugin.basket.total() + " of " + plugin.basketGoal;
             case FILL_BASKET:
-                return plugin.bankOpen() ? "Then Fill your basket" : "Right-click it, pick Fill";
+                if (plugin.bankOpen()) {
+                    return "Then Fill your basket";
+                }
+                boolean oneClick = plugin.useItems.stream()
+                        .anyMatch(id -> Basket.isBasket(id) && plugin.leftClickWorks("bag:", id));
+                return oneClick ? "Click your basket" : "Right-click it, pick Fill";
             case EMPTY_BASKET:
                 return plugin.staleBasket ? "It holds another wood" : "You need the logs in your bag";
             case BUILD:
@@ -187,6 +205,31 @@ class PanelOverlay extends OverlayPanel {
                 int seconds = plugin.secondsLeft(step.site);
                 String falls = seconds < 0 ? "It will fall soon" : "Falls in " + seconds + "s";
                 return step.topUp ? falls + ". Or go bank" : falls;
+        }
+    }
+
+    /** The step after this one, so it can be got ready for. Null when it depends on what happens now. */
+    static String then(Planner.Step step, Map<Site, TotemState> totems) {
+        switch (step.action) {
+            case BUILD:
+                return "Then carve it";
+            case CARVE:
+                return step.toFletch > 0 ? "Then fletch and decorate" : "Then decorate it";
+            case FLETCH:
+            case STRING:
+                return totems.get(step.site).pending() ? "Then decorate it" : null;
+            case DECORATE:
+                for (int i = 1; i < Site.values().length; i++) {
+                    Site next = Site.values()[(step.site.ordinal() + i) % Site.values().length];
+                    if (totems.get(next).pending()) {
+                        return "Then totem " + (next.ordinal() + 1);
+                    }
+                }
+                return null;
+            case BANK:
+                return step.site == null ? null : "Then totem " + (step.site.ordinal() + 1);
+            default:
+                return null;
         }
     }
 
