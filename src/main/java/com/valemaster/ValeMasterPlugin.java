@@ -27,6 +27,9 @@ import net.runelite.api.ObjectComposition;
 import net.runelite.api.Player;
 import net.runelite.api.Skill;
 import net.runelite.api.Tile;
+import net.runelite.api.TileObject;
+import net.runelite.api.WorldView;
+import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameObjectDespawned;
@@ -221,6 +224,15 @@ public class ValeMasterPlugin extends Plugin {
 
     private WorldPoint previous;
     private int animatedAt;
+    /** The cue and action worked out on the last tick, before any holding back. */
+    private Planner.Cue seenCue = Planner.Cue.NONE;
+
+    private Planner.Action planned;
+    private boolean crossed;
+    /** The objects of the shortcuts on the line. */
+    final List<TileObject> shortcutObjects = new ArrayList<>();
+    /** Each shortcut's object name and option, for its right-click menu. */
+    private final Map<String, List<String>> shortcutOptions = new HashMap<>();
     /** Whether Shortest Path is holding this plugin's route settings. */
     private boolean overridden;
 
@@ -302,7 +314,12 @@ public class ValeMasterPlugin extends Plugin {
         // Nothing can be fletched on a shortcut, so there it only says to run on.
         boolean crossing = player != null
                 && (CROSSING.contains(player.getPoseAnimation()) || CROSSING.contains(player.getAnimation()));
-        cue = Planner.cue(step, here, moving && !crossing, busy && !crossing);
+        Planner.Cue now = Planner.cue(step, here, moving && !crossing, busy && !crossing);
+        // A shortcut is not a misreading, so its cue changes at once, going on and coming off.
+        cue = crossing || crossed ? now : Planner.settle(cue, seenCue, now);
+        seenCue = now;
+        crossed = crossing;
+        findShortcuts(here);
         updateUseItems();
         if (filtering() && !Arrays.equals(layout, shownLayout)) {
             openBankFilter();
@@ -370,6 +387,7 @@ public class ValeMasterPlugin extends Plugin {
 
         // A first pile needs a slot, and suggesting one with a full bag would hold up the work that frees it.
         boolean room = freeSlots() > 0 || carried.containsKey(ItemID.ENT_TOTEMS_LOOT);
+        Planner.Step before = step;
         step = Planner.next(
                 totems,
                 last,
@@ -384,6 +402,11 @@ public class ValeMasterPlugin extends Plugin {
             int strings = spool ? client.getVarbitValue(VarbitID.BOWSTRING_SPOOL_CHARGES) : 0;
             step = Planner.string(step, totems.get(step.site), supplies.tier, here, bag(), strings);
         }
+        Planner.Action next = step.action;
+        if (before != null && !bankOpen() && Planner.hold(planned, next)) {
+            step = before;
+        }
+        planned = next;
         updateLoadout(owned, carried, fletching);
         guideLoading();
         checkBasketBeforeBanking();
@@ -400,6 +423,7 @@ public class ValeMasterPlugin extends Plugin {
                 : step.action == Planner.Action.BANK
                         ? Set.copyOf(BANKS)
                         : step.site == null ? null : step.site.location;
+        trailCompare.limit = config.trailDetour();
         List<Map<String, Object>> queries = trailCompare.update(flowers, destination, here);
         if (!queries.isEmpty()) {
             // Settings alone, with no target, so that Shortest Path draws nothing of its own.
@@ -415,8 +439,12 @@ public class ValeMasterPlugin extends Plugin {
             eventBus.post(new PluginMessage("shortestpath", "query", query));
         }
         // Flowers are picked by straight line, then checked against the real walk.
-        if (trailCompare.extra() > config.trailDetour()) {
+        boolean measured = trailCompare.measured(trailRoute.remaining());
+        if (measured && trailCompare.extra() > config.trailDetour()) {
             trailRoute.reject();
+        } else if (measured || !config.shortestPath() || shortestPathMissing) {
+            // Without a route to measure, the straight line picking is all there is.
+            trailRoute.confirm();
         }
 
         if (tracker.enabled()) {
@@ -621,6 +649,10 @@ public class ValeMasterPlugin extends Plugin {
             addSupplies(slots, equipment, carried, fletching);
         }
         layout = BankLayout.of(worn, slots);
+        // Taking things out changes what is still to get; the tab must not reshuffle under the mouse for that.
+        if (filtering() && bankOpen() && BankLayout.holds(shownLayout, layout)) {
+            layout = shownLayout.clone();
+        }
         for (int id : layout) {
             if (id > 0) {
                 loadout.add(id);
@@ -738,9 +770,65 @@ public class ValeMasterPlugin extends Plugin {
         MenuHighlight.apply(event.getMenuEntries(), wanted, config.color());
     }
 
-    /** The right-click options worth picking now, by item name. */
+    /** Looks for the object of each shortcut on the line, beside where it is used from. */
+    private void findShortcuts(WorldPoint here) {
+        shortcutObjects.clear();
+        shortcutOptions.clear();
+        WorldView view = client.getTopLevelWorldView();
+        if (here == null || view == null) {
+            return;
+        }
+        trailCompare.shortcuts(here).forEach((origin, shortcut) -> {
+            TileObject object = find(view, origin, shortcut.objectId);
+            if (object == null) {
+                return;
+            }
+            shortcutObjects.add(object);
+            ObjectComposition composition = composition(shortcut.objectId);
+            if (composition == null) {
+                return;
+            }
+            for (String action : composition.getActions()) {
+                if (action != null && shortcut.use.startsWith(action)) {
+                    shortcutOptions.put(Text.removeTags(composition.getName()), List.of(action));
+                }
+            }
+        });
+    }
+
+    private static TileObject find(WorldView view, WorldPoint origin, int id) {
+        for (int dx = -2; dx <= 2; dx++) {
+            for (int dy = -2; dy <= 2; dy++) {
+                LocalPoint local = LocalPoint.fromWorld(view, origin.dx(dx).dy(dy));
+                if (local == null) {
+                    continue;
+                }
+                Tile tile = view.getScene().getTiles()[origin.getPlane()][local.getSceneX()][local.getSceneY()];
+                if (tile == null) {
+                    continue;
+                }
+                List<TileObject> objects = new ArrayList<>(Arrays.asList(tile.getGameObjects()));
+                objects.add(tile.getWallObject());
+                objects.add(tile.getGroundObject());
+                objects.add(tile.getDecorativeObject());
+                for (TileObject object : objects) {
+                    if (object != null && object.getId() == id) {
+                        return object;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private ObjectComposition composition(int id) {
+        ObjectComposition composition = client.getObjectDefinition(id);
+        return composition != null && composition.getImpostorIds() != null ? composition.getImpostor() : composition;
+    }
+
+    /** The right-click options worth picking now, by item or object name. */
     Map<String, List<String>> wantedOptions() {
-        Map<String, List<String>> wanted = new HashMap<>();
+        Map<String, List<String>> wanted = new HashMap<>(shortcutOptions);
         for (int id : useItems) {
             if (Basket.isBasket(id)) {
                 // A forestry basket's Fill opens a level down, where "Log basket" is what to fill.
@@ -1024,6 +1112,8 @@ public class ValeMasterPlugin extends Plugin {
     /** Ent visits cannot be seen from elsewhere, so the timing starts over, unlike on a mere area load. */
     private void forgetVisits() {
         visitedAt = 0;
+        planned = null;
+        cue = seenCue = Planner.Cue.NONE;
         totems = new EnumMap<>(Site.class);
         // Overlays can still render, and a step reads the totems.
         step = null;
@@ -1035,6 +1125,8 @@ public class ValeMasterPlugin extends Plugin {
         entTrails.clear();
         bankObjects.clear();
         bankers.clear();
+        shortcutObjects.clear();
+        shortcutOptions.clear();
         trailRoute.clear();
     }
 
@@ -1073,10 +1165,7 @@ public class ValeMasterPlugin extends Plugin {
                 || id == net.runelite.api.gameval.ObjectID.ENT_TOTEMS_TRAIL_PART_1) {
             entTrails.add(object);
         } else if (nearBank(object.getWorldLocation())) {
-            ObjectComposition composition = client.getObjectDefinition(id);
-            if (composition.getImpostorIds() != null) {
-                composition = composition.getImpostor();
-            }
+            ObjectComposition composition = composition(id);
             if (composition != null && offersBank(composition.getActions())) {
                 bankObjects.add(object);
             }

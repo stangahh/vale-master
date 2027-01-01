@@ -59,4 +59,9 @@ final class BankLayout {
         }
         return layout;
     }
+    /** Whether a layout already shows everything another would. */
+    static boolean holds(int[] shown, int[] next) {
+        return java.util.Arrays.stream(next)
+                .allMatch(id -> id <= 0 || java.util.Arrays.stream(shown).anyMatch(other -> other == id));
+    }
 }

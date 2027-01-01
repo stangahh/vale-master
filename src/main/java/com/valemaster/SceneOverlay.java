@@ -5,6 +5,7 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.Shape;
+import java.util.Comparator;
 import java.util.List;
 import javax.inject.Inject;
 import net.runelite.api.Animation;
@@ -14,6 +15,7 @@ import net.runelite.api.GameObject;
 import net.runelite.api.NPC;
 import net.runelite.api.Perspective;
 import net.runelite.api.Player;
+import net.runelite.api.TileObject;
 import net.runelite.api.WorldView;
 import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.coords.WorldPoint;
@@ -48,12 +50,7 @@ class SceneOverlay extends Overlay {
             return null;
         }
         if (step.action == Planner.Action.BANK || step.action == Planner.Action.WITHDRAW_LOGS && !plugin.bankOpen()) {
-            plugin.bankObjects.forEach(object -> outline(graphics, object.getConvexHull(), "Bank", object));
-            for (NPC npc : plugin.bankers) {
-                if (npc.getConvexHull() != null) {
-                    OverlayUtil.renderPolygon(graphics, npc.getConvexHull(), config.color());
-                }
-            }
+            bank(graphics);
         } else if (step.site != null) {
             boolean collect = step.action == Planner.Action.COLLECT;
             GameObject object = (collect ? plugin.offeringObjects : plugin.totemObjects).get(step.site);
@@ -72,8 +69,13 @@ class SceneOverlay extends Overlay {
                 OverlayUtil.renderTextLocation(graphics, above, prompt, Color.GREEN);
             }
         }
-        List<WorldPoint> flowers = plugin.trailRoute.remaining();
+        List<WorldPoint> flowers = plugin.trailRoute.shown();
         route(graphics);
+        for (TileObject shortcut : plugin.shortcutObjects) {
+            if (shortcut.getClickbox() != null) {
+                OverlayUtil.renderPolygon(graphics, shortcut.getClickbox(), config.color());
+            }
+        }
         for (int i = 0; i < flowers.size(); i++) {
             for (GameObject trail : plugin.entTrails) {
                 if (trail.getWorldLocation().equals(flowers.get(i)) && trail.getCanvasTilePoly() != null) {
@@ -101,6 +103,32 @@ class SceneOverlay extends Overlay {
             });
         }
         return null;
+    }
+
+    /** Only the booth or banker the line leads to, or the nearest one without a line. */
+    private void bank(Graphics2D graphics) {
+        Player player = client.getLocalPlayer();
+        if (player == null) {
+            return;
+        }
+        List<WorldPoint> path = plugin.trailCompare.ahead(player.getWorldLocation());
+        WorldPoint end = path.isEmpty() ? player.getWorldLocation() : path.get(path.size() - 1);
+        GameObject booth = plugin.bankObjects.stream()
+                .min(Comparator.comparingInt(object -> object.getWorldLocation().distanceTo(end)))
+                .orElse(null);
+        NPC banker = plugin.bankers.stream()
+                .min(Comparator.comparingInt(npc -> npc.getWorldLocation().distanceTo(end)))
+                .orElse(null);
+        if (banker != null
+                && (booth == null
+                        || banker.getWorldLocation().distanceTo(end)
+                                < booth.getWorldLocation().distanceTo(end))) {
+            if (banker.getConvexHull() != null) {
+                OverlayUtil.renderPolygon(graphics, banker.getConvexHull(), config.color());
+            }
+        } else if (booth != null) {
+            outline(graphics, booth.getConvexHull(), "Bank", booth);
+        }
     }
 
     private void outline(Graphics2D graphics, Shape shape, String label, GameObject object) {

@@ -33,13 +33,26 @@ final class TrailRoute {
 
     private int closest;
 
+    /** The chosen pair has been found worth the walk, so the player can be told. */
+    private boolean confirmed;
+
     /** The flowers still to step on, in order. */
     List<WorldPoint> remaining() {
         return remaining;
     }
 
+    /** The flowers to show: none while the chosen pair is still being measured. */
+    List<WorldPoint> shown() {
+        return confirmed ? remaining : List.of();
+    }
+
+    void confirm() {
+        confirmed = true;
+    }
+
     void clear() {
         remaining.clear();
+        confirmed = false;
     }
 
     /** Gives up on the chosen pair, unless the first has already been stepped on. */
@@ -93,6 +106,7 @@ final class TrailRoute {
             return;
         }
         remaining.clear();
+        confirmed = false;
         int best = maxDetour + 1;
         for (WorldPoint first : unused) {
             for (WorldPoint second : unused) {

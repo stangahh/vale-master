@@ -17,6 +17,10 @@ Every step shows in several places, and a change tends to reach only some of the
 - the outlined objects and labels (`SceneOverlay`) and dialog options (`DialogOverlay`)
 - the bank loadout and what to withdraw (`updateLoadout`)
 
+## Keeping the guide steady
+
+Nothing on screen should blink. A cue swap and a sudden trip to the bank each wait one tick, flowers are named only once their walk is measured, the route line and its teleports stay until a whole new route arrives, the line only moves forward, and an open bank tab keeps its shape while things are taken out. `SteadyTest` covers these.
+
 ## Game and RuneLite updates
 
 `GamevalLockTest` compares every gameval constant the plugin uses, and its in-game name, with `src/test/resources/gameval.lock`. After a failure, check the listed items in game, then run `./gradlew test -PupdateGamevalLock`. Run it too when you start or stop using a constant.
