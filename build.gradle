@@ -13,7 +13,12 @@ repositories {
     mavenCentral()
 }
 
-def runeLiteVersion = 'latest.release'
+// -Puse.snapshot builds against the next RuneLite release, to see breakage early
+def runeLiteVersion = project.hasProperty('use.snapshot') ? 'latest.integration' : 'latest.release'
+
+configurations {
+    gamevalSources
+}
 
 dependencies {
     compileOnly group: 'net.runelite', name: 'client', version: runeLiteVersion
@@ -21,6 +26,8 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.mockito:mockito-core:5.14.2'
     testImplementation group: 'net.runelite', name: 'client', version: runeLiteVersion
+    // in-game names for GamevalLockTest
+    gamevalSources("net.runelite:runelite-api:${runeLiteVersion}:sources") { transitive = false }
 }
 
 group = 'com.valemaster'
@@ -31,6 +38,14 @@ version = pluginProperties.getProperty('version')
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
     options.release.set(11)
+}
+
+tasks.withType(Test).configureEach {
+    inputs.files(configurations.gamevalSources)
+    inputs.property('updateGamevalLock', project.hasProperty('updateGamevalLock'))
+    systemProperty 'updateGamevalLock', project.hasProperty('updateGamevalLock')
+    doFirst { systemProperty 'gamevalSources', configurations.gamevalSources.singleFile }
+    testLogging { exceptionFormat 'full' }
 }
 
 spotless {
