@@ -764,6 +764,21 @@ public class PlannerTest {
     }
 
     @Test
+    public void saysToStringBeforeDecorating() {
+        Map<Integer, Integer> bows = Map.of(ItemID.UNSTRUNG_MAGIC_LONGBOW, 10);
+        Planner.Step decorate = new Planner.Step(Planner.Action.DECORATE, Site.SEVEN, 0);
+        TotemState empty = TotemState.EMPTY;
+
+        Planner.Step there = Planner.string(decorate, empty, Tier.MAGIC, Site.SEVEN.location, bows, 100);
+        assertEquals(Planner.Action.STRING, there.action);
+        assertEquals(4, there.stringing);
+        // With nothing on the spool there is nothing to say.
+        assertEquals(
+                Planner.Action.DECORATE,
+                Planner.string(decorate, empty, Tier.MAGIC, Site.SEVEN.location, bows, 0).action);
+    }
+
+    @Test
     public void knowsWhenTheRouteTeleportsWithTheWhistle() {
         TrailCompare compare = new TrailCompare();
         compare.update(List.of(), BANK, BANK);

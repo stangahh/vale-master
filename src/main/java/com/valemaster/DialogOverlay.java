@@ -31,6 +31,8 @@ class DialogOverlay extends Overlay {
     @Inject
     private ValeMasterConfig config;
 
+    private String logged;
+
     DialogOverlay() {
         setPosition(OverlayPosition.DYNAMIC);
         setLayer(OverlayLayer.ABOVE_WIDGETS);
@@ -77,6 +79,31 @@ class DialogOverlay extends Overlay {
         }
     }
 
+    /**
+     * Whether a dialog option is the thing to make or string. The knife dialog and the spool's differ only by
+     * the "(u)", which is left off both sides.
+     */
+    static boolean makes(String option, Planner.Step step, Gear.Supplies supplies) {
+        return supplies != null
+                && step.making() + step.stored + step.stringing > 0
+                && option.replace(" (u)", "").equalsIgnoreCase(supplies.decoration.name.replace(" (u)", ""));
+    }
+
+    /** Records the options once each time they change, to check the names the game uses. */
+    private void log(int options) {
+        StringBuilder names = new StringBuilder("dialog");
+        for (int i = 0; i < options; i++) {
+            Widget option = client.getWidget(InterfaceID.Skillmulti.A + i);
+            if (option != null && !option.isHidden()) {
+                names.append(" '").append(Text.removeTags(option.getName())).append('\'');
+            }
+        }
+        if (!names.toString().equals(logged)) {
+            logged = names.toString();
+            plugin.tracker.log(logged);
+        }
+    }
+
     @Override
     public Dimension render(Graphics2D graphics) {
         Planner.Step step = plugin.step;
@@ -95,15 +122,16 @@ class DialogOverlay extends Overlay {
         List<Integer> spirits = carving ? spiritsHere() : List.of();
         // Slots past the last spirit are not options, and cover more than the dialog.
         int options = carving ? TotemState.SPIRITS.size() : DIALOG_OPTIONS;
+        if (!carving && plugin.tracker.enabled()) {
+            log(options);
+        }
         for (int i = 0; i < options; i++) {
             Widget option = client.getWidget(InterfaceID.Skillmulti.A + i);
             if (option == null || option.isHidden()) {
                 continue;
             }
-            boolean wanted = carving
-                    ? spirits.contains(i + 1)
-                    : step.making() > 0
-                            && Text.removeTags(option.getName()).equalsIgnoreCase(plugin.supplies.decoration.name);
+            boolean wanted =
+                    carving ? spirits.contains(i + 1) : makes(Text.removeTags(option.getName()), step, plugin.supplies);
             if (wanted) {
                 graphics.setColor(config.color());
                 graphics.setStroke(new BasicStroke(2));

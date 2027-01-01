@@ -216,8 +216,9 @@ final class Planner {
         if (count == 0) {
             return step;
         }
-        // Waiting at the site is as good a time as any.
-        Action action = waiting && step.site.location.distanceTo(player) <= AT_SITE ? Action.STRING : step.action;
+        // At the site, string before the bows go on the totem. Waiting there is as good a time as any.
+        boolean due = waiting || step.action == Action.DECORATE;
+        Action action = due && step.site.location.distanceTo(player) <= AT_SITE ? Action.STRING : step.action;
         Step result = new Step(action, step.site, step.toFletch, step.spare);
         result.topUp = step.topUp;
         result.stored = step.stored;

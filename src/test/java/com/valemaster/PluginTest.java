@@ -29,6 +29,7 @@ import net.runelite.api.gameval.AnimationID;
 import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
+import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
@@ -299,6 +300,63 @@ public class PluginTest {
         assertTrue(plugin.loadout.contains(ItemID.KNIFE));
         // shown where it is: with the worn gear, not beside the knife in the bag
         assertEquals(ItemID.FLETCHING_KNIFE, plugin.layout[BankLayout.OFF_HAND]);
+    }
+
+    @Test
+    public void warnsWhenThereIsNoKnifeInTheBagToFletchWith() {
+        Planner.Step fletch = new Planner.Step(Planner.Action.FLETCH, Site.SEVEN, 4);
+        tick();
+
+        inventory(ItemID.MAPLE_LOGS, 1);
+        assertEquals("You need a knife in your bag to fletch", panel.warning(fletch));
+        inventory(ItemID.MAPLE_LOGS, 1, ItemID.KNIFE, 1);
+        assertFalse("You need a knife in your bag to fletch".equals(panel.warning(fletch)));
+    }
+
+    @Test
+    public void theSpoolStaysMarkedUntilEveryBowIsStrung() {
+        inventory(ItemID.LOG_BASKET_CLOSED, 1, ItemID.KNIFE, 1);
+        bank(ItemID.MAPLE_LOGS, 500);
+        tick();
+        plugin.step = new Planner.Step(Planner.Action.BUILD, Site.SEVEN, 0);
+        plugin.step.stringing = 2;
+
+        plugin.cue = Planner.Cue.KEEP_RUNNING;
+        plugin.updateUseItems();
+        assertTrue(plugin.useItems.contains(ItemID.BOWSTRING_SPOOL));
+
+        // the totem is clicked first, so nothing is marked yet
+        plugin.cue = Planner.Cue.RUN;
+        plugin.updateUseItems();
+        assertFalse(plugin.useItems.contains(ItemID.BOWSTRING_SPOOL));
+    }
+
+    @Test
+    public void anEmptySpoolIsToBeFilled() {
+        when(config.method()).thenReturn(ValeMasterConfig.Method.FLETCH);
+        when(config.fletchFor()).thenReturn(ValeMasterConfig.FletchFor.FEWEST_LOGS);
+        inventory(ItemID.LOG_BASKET_CLOSED, 1, ItemID.KNIFE, 1);
+        basketHolds("0 x Maple logs");
+        bank(ItemID.MAPLE_LOGS, 500, ItemID.BOWSTRING_SPOOL, 1, ItemID.BOW_STRING, 900);
+
+        tick();
+
+        assertEquals(Integer.valueOf(250), plugin.withdraw.get(ItemID.BOW_STRING));
+        assertEquals(Integer.valueOf(1), plugin.withdraw.get(ItemID.BOWSTRING_SPOOL));
+        assertEquals("Fill your bow string spool", panel.warning(plugin.step));
+
+        inventory(ItemID.KNIFE, 1, ItemID.BOWSTRING_SPOOL, 1, ItemID.BOW_STRING, 250);
+        tick();
+
+        assertTrue(plugin.useItems.contains(ItemID.BOW_STRING));
+        assertTrue(plugin.useItems.contains(ItemID.BOWSTRING_SPOOL));
+
+        // with strings on the spool there is nothing to fill
+        when(client.getVarbitValue(VarbitID.BOWSTRING_SPOOL_CHARGES)).thenReturn(100);
+        tick();
+
+        assertFalse(plugin.emptySpool);
+        assertFalse(plugin.useItems.contains(ItemID.BOW_STRING));
     }
 
     @Test

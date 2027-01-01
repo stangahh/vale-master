@@ -225,6 +225,13 @@ class PanelOverlay extends OverlayPanel {
         if ((filling || banking && plugin.carriesBasket) && !plugin.basket.known()) {
             return "Empty your basket once so it can be counted";
         }
+        // A wielded fletching knife does not count: starting on logs takes a knife in the bag.
+        if (step.making() > 0 && !plugin.knifeInBag()) {
+            return "You need a knife in your bag to fletch";
+        }
+        if (plugin.emptySpool && (banking || plugin.bankOpen() || plugin.stringsInBag())) {
+            return "Fill your bow string spool";
+        }
         // The game takes no new totem at a site with this many offerings waiting.
         if (!banking && step.site != null && plugin.totems.get(step.site).offerings >= 15_000) {
             return "Offerings pile is full. Collect it to build here";
