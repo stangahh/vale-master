@@ -206,6 +206,8 @@ public class ValeMasterPlugin extends Plugin {
     boolean bankSeen;
     boolean carriesBasket;
     boolean shortestPathMissing;
+    /** Bows are being made, the spool is empty and there are strings to fill it with. */
+    boolean emptySpool;
 
     private final Map<Integer, Integer> bank = new HashMap<>();
     private Site last;
@@ -564,12 +566,19 @@ public class ValeMasterPlugin extends Plugin {
         Set<Integer> equipment =
                 Gear.equipment(owned, byName, client.getRealSkillLevel(Skill.AGILITY), config.outfit());
 
-        // The spool earns its slot only when bows are being made, and only with strings on it.
+        // The spool earns its slot only when bows are being made, with strings on it or to put on it.
+        emptySpool = false;
         if (supplies != null
                 && supplies.tier.unstrung().contains(supplies.decoration)
-                && Gear.has(owned, ItemID.BOWSTRING_SPOOL)
-                && client.getVarbitValue(VarbitID.BOWSTRING_SPOOL_CHARGES) > 0) {
-            equipment.add(ItemID.BOWSTRING_SPOOL);
+                && Gear.has(owned, ItemID.BOWSTRING_SPOOL)) {
+            boolean charged = client.getVarbitValue(VarbitID.BOWSTRING_SPOOL_CHARGES) > 0;
+            emptySpool = !charged && Gear.has(owned, ItemID.BOW_STRING);
+            if (charged || emptySpool) {
+                equipment.add(ItemID.BOWSTRING_SPOOL);
+            }
+            if (emptySpool) {
+                equipment.add(ItemID.BOW_STRING);
+            }
         }
 
         // Wielded, the fletching knife cuts faster but cannot start on logs: that takes a knife in the bag.
@@ -603,7 +612,8 @@ public class ValeMasterPlugin extends Plugin {
         cramped = false;
         for (int id : equipment) {
             if (!carried.containsKey(id) && bank.containsKey(id)) {
-                withdraw.put(id, 1);
+                // a new spool holds 250
+                withdraw.put(id, id == ItemID.BOW_STRING ? Math.min(250, bank.get(id)) : 1);
             }
         }
         if (supplies != null) {
@@ -669,10 +679,14 @@ public class ValeMasterPlugin extends Plugin {
         }
     }
 
-    private void updateUseItems() {
+    void updateUseItems() {
         useItems.clear();
         if (step.action == Planner.Action.EMPTY_BASKET || step.action == Planner.Action.FILL_BASKET) {
             items(InventoryID.INV).keySet().stream().filter(Basket::isBasket).forEach(useItems::add);
+        }
+        if (emptySpool && Gear.has(items(InventoryID.INV), ItemID.BOW_STRING)) {
+            useItems.add(ItemID.BOWSTRING_SPOOL);
+            useItems.add(ItemID.BOW_STRING);
         }
         // What Shortest Path means to teleport with, under the names it gives them.
         if (trailCompare.uses("whistle", previous)) {
@@ -688,7 +702,9 @@ public class ValeMasterPlugin extends Plugin {
         }
         // Building and decorating are clicks on the totem, so only fletching marks its items.
         boolean prompted = cue == Planner.Cue.FLETCH_NOW;
-        if (supplies != null && step.stringing > 0 && (step.action == Planner.Action.STRING || prompted)) {
+        // Each bow is its own two clicks, so these stay marked after the first, while on the move.
+        boolean stringNow = step.action == Planner.Action.STRING || prompted || cue == Planner.Cue.KEEP_RUNNING;
+        if (supplies != null && step.stringing > 0 && stringNow) {
             useItems.add(ItemID.BOWSTRING_SPOOL);
             supplies.tier.unstrung().forEach(bow -> useItems.add(bow.id));
         } else if (supplies != null && (step.action == Planner.Action.FLETCH || prompted)) {
@@ -698,6 +714,15 @@ public class ValeMasterPlugin extends Plugin {
                             ? ItemID.FLETCHING_KNIFE
                             : ItemID.KNIFE);
         }
+    }
+
+    boolean knifeInBag() {
+        Map<Integer, Integer> bag = items(InventoryID.INV);
+        return Gear.has(bag, ItemID.KNIFE, ItemID.FLETCHING_KNIFE);
+    }
+
+    boolean stringsInBag() {
+        return Gear.has(items(InventoryID.INV), ItemID.BOW_STRING);
     }
 
     /** Where the player stood at the last tick. */

@@ -1,5 +1,7 @@
 package com.valemaster;
 
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -20,6 +22,26 @@ public class DialogOverlayTest {
         when(icon.getActions()).thenReturn(new String[] {action});
         when(icon.getBounds()).thenReturn(bounds);
         return icon;
+    }
+
+    @Test
+    public void theBowIsOutlinedInBothTheKnifeAndSpoolDialogs() {
+        Gear.Supplies bows = Gear.supplies(
+                java.util.Map.of(net.runelite.api.gameval.ItemID.MAGIC_LOGS, 100),
+                99,
+                ValeMasterConfig.Method.FLETCH,
+                Tier.MAGIC,
+                ValeMasterConfig.FletchFor.FEWEST_LOGS);
+        Planner.Step stored = new Planner.Step(Planner.Action.BUILD, Site.SEVEN, 0);
+        stored.stored = 5;
+        Planner.Step stringing = new Planner.Step(Planner.Action.STRING, Site.SEVEN, 0);
+        stringing.stringing = 4;
+
+        assertTrue(DialogOverlay.makes("Magic longbow (u)", stored, bows));
+        assertTrue(DialogOverlay.makes("Magic longbow", stringing, bows));
+        assertFalse(DialogOverlay.makes("Magic shortbow (u)", stored, bows));
+        // nothing left to make or string
+        assertFalse(DialogOverlay.makes("Magic longbow", new Planner.Step(Planner.Action.BUILD, Site.SEVEN, 0), bows));
     }
 
     @Test
