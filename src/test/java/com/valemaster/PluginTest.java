@@ -244,6 +244,10 @@ public class PluginTest {
         tick();
 
         assertEquals(Planner.Action.BANK, plugin.step.action);
+        // the knife comes after the whistle, beside what it is used on
+        assertEquals(ItemID.LOG_BASKET_CLOSED, plugin.layout[4]);
+        assertEquals(ItemID.HG_QUETZALWHISTLE_PERFECTED, plugin.layout[5]);
+        assertEquals(ItemID.KNIFE, plugin.layout[6]);
         assertEquals(Integer.valueOf(5), plugin.withdraw.get(ItemID.MAPLE_LOGS));
 
         inventory(
