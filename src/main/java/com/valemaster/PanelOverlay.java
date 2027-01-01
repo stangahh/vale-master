@@ -83,7 +83,7 @@ class PanelOverlay extends OverlayPanel {
     /** The one thing to do, in as few words as will say it. */
     String headline(Planner.Step step) {
         String totem = step.site == null ? "" : " totem " + (step.site.ordinal() + 1);
-        int flowers = plugin.trailRoute.remaining().size();
+        int flowers = plugin.trailRoute.shown().size();
         if (flowers > 0) {
             return "Step on flower " + (3 - flowers);
         }

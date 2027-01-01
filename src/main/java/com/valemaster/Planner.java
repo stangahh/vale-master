@@ -45,6 +45,22 @@ final class Planner {
         return moving ? Cue.FLETCH_NOW : Cue.RUN;
     }
 
+    /**
+     * The cue to show. One tick of movement or animation can be misread, so a swap between running and fletching
+     * has to be seen twice. Starting and stopping are shown at once.
+     */
+    static Cue settle(Cue shown, Cue seen, Cue now) {
+        return shown == Cue.NONE || now == Cue.NONE || now == seen ? now : shown;
+    }
+
+    /**
+     * Whether to hold the last step for a tick. Items and totem varbits can update on different ticks, which for
+     * that tick looks like a shortage.
+     */
+    static boolean hold(Action before, Action now) {
+        return now == Action.BANK && before != null && before != Action.BANK;
+    }
+
     static final class Step {
         final Action action;
         final Site site;
