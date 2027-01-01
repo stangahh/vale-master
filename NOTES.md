@@ -17,6 +17,12 @@ Every step shows in several places, and a change tends to reach only some of the
 - the outlined objects and labels (`SceneOverlay`) and dialog options (`DialogOverlay`)
 - the bank loadout and what to withdraw (`updateLoadout`)
 
+## Game and RuneLite updates
+
+`GamevalLockTest` compares every gameval constant the plugin uses, and its in-game name, with `src/test/resources/gameval.lock`. After a failure, check the listed items in game, then run `./gradlew test -PupdateGamevalLock`. Run it too when you start or stop using a constant.
+
+The daily CI run also builds against the next RuneLite release (`-Puse.snapshot`) and fails if the Hub has disabled the plugin. A failed daily run opens an issue.
+
 ## Bug reports
 
 The **Debug logging** setting writes `VALE` lines to `.runelite/plugin-data/vale-master/debug.log`, and running the client with `--debug` puts them in the client log: your position, clicks, item changes, totem varbits and each step the plugin chose.

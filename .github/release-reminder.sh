@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Fails when the version in runelite-plugin.properties has been ahead of the Plugin Hub's for over 3 days.
+# Fails when the Plugin Hub has disabled the plugin, or when the version in runelite-plugin.properties has been
+# ahead of the Hub's for over 3 days.
 set -euo pipefail
 url="${HUB_URL:-https://raw.githubusercontent.com/runelite/plugin-hub/master/plugins/vale-master}"
 hub="$(mktemp)"
@@ -10,6 +11,11 @@ if [ "$status" = 404 ]; then
 fi
 # 000 is a file:// URL, for testing
 [ "$status" = 200 ] || [ "$status" = 000 ] || { echo "could not read the Hub file: HTTP $status"; exit 1; }
+
+if grep -q '^disabled=' "$hub"; then
+    echo "::error::the Plugin Hub has disabled this plugin: $(grep '^disabled=' "$hub")"
+    exit 1
+fi
 
 version() { sed -n 's/^version=//p'; }
 released="$(git show "$(sed -n 's/^commit=//p' "$hub"):runelite-plugin.properties" | version)"

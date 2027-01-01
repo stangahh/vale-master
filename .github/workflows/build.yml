@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    # daily, to catch RuneLite releases that break the build
+    # daily, to catch game and RuneLite changes
     - cron: '17 3 * * *'
 
 permissions:
@@ -23,7 +23,8 @@ jobs:
           distribution: temurin
           java-version: 11
           cache: gradle
-      - run: ./gradlew build --console=plain
+      # the daily run must not settle for a RuneLite version Gradle cached earlier
+      - run: ./gradlew build --console=plain ${{ github.event_name == 'schedule' && '--refresh-dependencies' || '' }}
 
   hub-package:
     runs-on: ubuntu-24.04
@@ -53,3 +54,33 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: .github/release-reminder.sh
+
+  next-runelite:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 11
+          cache: gradle
+      - run: ./gradlew build --console=plain -Puse.snapshot --refresh-dependencies
+
+  alert:
+    needs: [build, hub-package, release-reminder, next-runelite]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/alert.sh
