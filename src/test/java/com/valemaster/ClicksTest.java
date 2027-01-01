@@ -15,6 +15,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import net.runelite.api.MenuEntry;
+import net.runelite.api.gameval.ItemID;
 import org.junit.Test;
 
 public class ClicksTest {
@@ -49,6 +50,20 @@ public class ClicksTest {
     public void aListsKeyIsNotPartOfTheName() {
         assertTrue(MenuHighlight.matches("6. Nemus Retreat", List.of("Nemus Retreat")));
         assertFalse(MenuHighlight.matches("Withdraw-10", List.of("=Withdraw-1")));
+    }
+
+    @Test
+    public void iconsShowWhatThePlayerBrought() {
+        int[] bag = {-1, ItemID.KNIFE};
+        assertEquals(ItemID.KNIFE, Planner.knife(bag, true));
+        assertEquals(ItemID.FLETCHING_KNIFE, Planner.knife(new int[0], true));
+        assertEquals(ItemID.FLETCHING_KNIFE, Planner.knife(new int[] {ItemID.FLETCHING_KNIFE}, false));
+
+        Tier tier = Tier.values()[0];
+        int second = tier.decorations.get(tier.decorations.size() - 1).id;
+        int first = tier.decorations.get(0).id;
+        assertEquals(second, Planner.nextDecoration(new int[] {ItemID.KNIFE, second, first}, tier));
+        assertEquals(-1, Planner.nextDecoration(bag, tier));
     }
 
     @Test

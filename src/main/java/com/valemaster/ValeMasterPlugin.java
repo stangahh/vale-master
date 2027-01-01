@@ -215,6 +215,11 @@ public class ValeMasterPlugin extends Plugin {
     /** What a left click on each item does, as the menu under the mouse has shown. Learned again after a restart. */
     private final Map<String, String> leftClicks = new HashMap<>();
 
+    /** The inventory and knife as of the last tick, for the icons over targets. */
+    int[] slots = new int[0];
+
+    int knife = ItemID.KNIFE;
+
     private boolean knifeCarried;
     private boolean stringsCarried;
     /** Shortest Path's settings, read once a tick rather than every frame. */
@@ -998,6 +1003,8 @@ public class ValeMasterPlugin extends Plugin {
         Map<Integer, Integer> bag = items(InventoryID.INV);
         knifeCarried = Gear.has(bag, ItemID.KNIFE, ItemID.FLETCHING_KNIFE);
         stringsCarried = Gear.has(bag, ItemID.BOW_STRING);
+        slots = bag();
+        knife = Planner.knife(slots, Gear.has(items(InventoryID.WORN), ItemID.FLETCHING_KNIFE));
         // Shortest Path's own colour, so the line looks the way it has been set to.
         Color colour = configManager.getConfiguration("shortestpath", "colourPath", Color.class);
         routeColor = colour == null ? Color.RED : colour;

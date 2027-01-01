@@ -3,6 +3,7 @@ package com.valemaster;
 import java.util.List;
 import java.util.Map;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.gameval.ItemID;
 
 /** Works out the single next thing to do. Has no client access, so it can be tested. */
 final class Planner {
@@ -59,6 +60,28 @@ final class Planner {
      */
     static boolean hold(Action before, Action now) {
         return now == Action.BANK && before != null && before != Action.BANK;
+    }
+
+    /** The knife the player brought: one in the bag before a wielded one, the fletching knife before a plain one. */
+    static int knife(int[] bag, boolean fletchingKnifeWorn) {
+        if (has(bag, ItemID.FLETCHING_KNIFE)) {
+            return ItemID.FLETCHING_KNIFE;
+        }
+        return fletchingKnifeWorn && !has(bag, ItemID.KNIFE) ? ItemID.FLETCHING_KNIFE : ItemID.KNIFE;
+    }
+
+    /** The decoration the totem takes next, which is the first in the bag, or -1 with none there. */
+    static int nextDecoration(int[] bag, Tier tier) {
+        for (int id : bag) {
+            if (tier.decorations.stream().anyMatch(d -> d.id == id)) {
+                return id;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean has(int[] bag, int item) {
+        return java.util.Arrays.stream(bag).anyMatch(id -> id == item);
     }
 
     static final class Step {

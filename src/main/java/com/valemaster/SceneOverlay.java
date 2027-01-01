@@ -132,7 +132,7 @@ class SceneOverlay extends Overlay {
     }
 
     private int bankIcon() {
-        return plugin.supplies == null ? ItemID.KNIFE : plugin.supplies.tier.logId;
+        return plugin.supplies == null ? plugin.knife : plugin.supplies.tier.logId;
     }
 
     /** What is used on the totem or pile, or -1 where there is nothing to do but wait. */
@@ -144,11 +144,16 @@ class SceneOverlay extends Overlay {
                 return supplies == null ? -1 : supplies.tier.logId;
             case CARVE:
             case FLETCH:
-                return ItemID.KNIFE;
+                return plugin.knife;
             case STRING:
                 return ItemID.BOW_STRING;
             case DECORATE:
-                return supplies == null ? -1 : supplies.decoration.id;
+                if (supplies == null) {
+                    return -1;
+                }
+                // Before any are made, show what is to be made.
+                int next = Planner.nextDecoration(plugin.slots, supplies.tier);
+                return next > 0 ? next : supplies.decoration.id;
             case COLLECT:
                 return ItemID.ENT_TOTEMS_LOOT;
             default:
