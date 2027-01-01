@@ -1,5 +1,6 @@
 package com.valemaster;
 
+import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -31,6 +32,10 @@ public class MenuHighlightTest {
         MenuEntry fill = entry("Fill", "<col=ff9040>Log basket</col>");
         MenuEntry drop = entry("Drop", "<col=ff9040>Log basket</col>");
         MenuEntry other = entry("Fill", "<col=ff9040>Bucket</col>");
+
+        assertEquals(
+                List.of("Pendant of Ates: Teleports > (Nemus Retreat)"),
+                MenuHighlight.describe(new MenuEntry[] {teleports, other}, Map.of("Pendant of Ates", List.of())));
 
         MenuHighlight.apply(
                 new MenuEntry[] {teleports, fill, drop, other},

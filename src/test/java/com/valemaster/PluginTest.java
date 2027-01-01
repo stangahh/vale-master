@@ -232,6 +232,8 @@ public class PluginTest {
         tick();
 
         assertEquals(Planner.Action.FILL_BASKET, plugin.step.action);
+        // the log basket inside a forestry basket's Fill
+        assertEquals(List.of("Fill", "Log basket"), plugin.wantedOptions().get("Log basket"));
     }
 
     @Test

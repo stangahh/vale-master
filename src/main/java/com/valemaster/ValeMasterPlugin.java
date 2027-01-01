@@ -733,15 +733,20 @@ public class ValeMasterPlugin extends Plugin {
 
     @Subscribe
     public void onMenuOpened(MenuOpened event) {
-        MenuHighlight.apply(event.getMenuEntries(), wantedOptions(), config.color());
+        Map<String, List<String>> wanted = wantedOptions();
+        MenuHighlight.describe(event.getMenuEntries(), wanted).forEach(menu -> tracker.log("menu " + menu));
+        MenuHighlight.apply(event.getMenuEntries(), wanted, config.color());
     }
 
     /** The right-click options worth picking now, by item name. */
-    private Map<String, List<String>> wantedOptions() {
+    Map<String, List<String>> wantedOptions() {
         Map<String, List<String>> wanted = new HashMap<>();
         for (int id : useItems) {
             if (Basket.isBasket(id)) {
-                wanted.put(name(id), List.of(step.action == Planner.Action.EMPTY_BASKET ? "Empty" : "Fill"));
+                // A forestry basket's Fill opens a level down, where "Log basket" is what to fill.
+                wanted.put(
+                        name(id),
+                        step.action == Planner.Action.EMPTY_BASKET ? List.of("Empty") : List.of("Fill", "Log basket"));
             }
         }
         if (trailCompare.uses("whistle", previous)) {
