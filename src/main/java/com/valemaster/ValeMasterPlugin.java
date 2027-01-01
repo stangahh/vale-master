@@ -34,6 +34,7 @@ import net.runelite.api.events.GameObjectSpawned;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ItemContainerChanged;
+import net.runelite.api.events.MenuOpened;
 import net.runelite.api.events.MenuOptionClicked;
 import net.runelite.api.events.NpcDespawned;
 import net.runelite.api.events.NpcSpawned;
@@ -730,6 +731,32 @@ public class ValeMasterPlugin extends Plugin {
         }
     }
 
+    @Subscribe
+    public void onMenuOpened(MenuOpened event) {
+        MenuHighlight.apply(event.getMenuEntries(), wantedOptions(), config.color());
+    }
+
+    /** The right-click options worth picking now, by item name. */
+    private Map<String, List<String>> wantedOptions() {
+        Map<String, List<String>> wanted = new HashMap<>();
+        for (int id : useItems) {
+            if (Basket.isBasket(id)) {
+                wanted.put(name(id), List.of(step.action == Planner.Action.EMPTY_BASKET ? "Empty" : "Fill"));
+            }
+        }
+        if (trailCompare.uses("whistle", previous)) {
+            useItems.stream()
+                    .filter(id -> name(id).endsWith("quetzal whistle"))
+                    .forEach(id -> wanted.put(name(id), List.of("Signal")));
+        }
+        String pendant = trailCompare.jump("pendant of ates", previous);
+        if (pendant != null) {
+            // Worn it offers the destination itself, carried it has to be rubbed first.
+            wanted.put(name(ItemID.PENDANT_OF_ATES), List.of("Rub", pendant.replaceFirst("^[^:]*: *(\\d+\\. *)?", "")));
+        }
+        return wanted;
+    }
+
     boolean knifeInBag() {
         Map<Integer, Integer> bag = items(InventoryID.INV);
         return Gear.has(bag, ItemID.KNIFE, ItemID.FLETCHING_KNIFE);
@@ -916,16 +943,17 @@ public class ValeMasterPlugin extends Plugin {
 
     @Subscribe
     public void onMenuOptionClicked(MenuOptionClicked event) {
+        // The guide colours the options it wants, and the click reports them coloured.
+        String option = Text.removeTags(event.getMenuOption());
         // Emptying can be on the basket itself, the bank's button, or a confirmation.
-        if (Basket.isBasket(event.getItemId()) || event.getMenuOption().startsWith("Empty")) {
-            String option = event.getMenuOption();
+        if (Basket.isBasket(event.getItemId()) || option.startsWith("Empty")) {
             basket.used(
                     client.getTickCount(),
                     // A forestry basket's Fill lists what to fill it with.
                     option.startsWith("Fill") || option.equals("Log basket")
                             ? Basket.Use.FILL
                             : option.startsWith("Empty") ? Basket.Use.EMPTY : Basket.Use.OTHER);
-        } else if (USES_LOGS.contains(event.getMenuOption())) {
+        } else if (USES_LOGS.contains(option)) {
             basket.cancel();
         }
         if (inValley) {
