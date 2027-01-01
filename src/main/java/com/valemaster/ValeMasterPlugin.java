@@ -940,7 +940,7 @@ public class ValeMasterPlugin extends Plugin {
         }
         if (trailCompare.uses("whistle", previous)) {
             useItems.stream()
-                    .filter(id -> name(id).endsWith("quetzal whistle"))
+                    .filter(id -> name(id).contains("quetzal whistle"))
                     .forEach(id -> wanted.put(name(id), List.of("Signal")));
         }
         String pendant = trailCompare.jump("pendant of ates", previous);

@@ -52,8 +52,13 @@ import org.mockito.quality.Strictness;
 
 /** Whole game ticks against a stand-in client, standing at the bank. */
 public class PluginTest {
-    private static final Map<Integer, String> NAMES =
-            Map.of(ItemID.LOG_BASKET_CLOSED, "Log basket", ItemID.KNIFE, "Knife");
+    private static final Map<Integer, String> NAMES = Map.of(
+            ItemID.LOG_BASKET_CLOSED,
+            "Log basket",
+            ItemID.KNIFE,
+            "Knife",
+            ItemID.HG_QUETZALWHISTLE_PERFECTED_INFINITE,
+            "Perfected quetzal whistle(i)");
 
     @Rule
     public final MockitoRule mockito = MockitoJUnit.rule().strictness(Strictness.LENIENT);
@@ -638,6 +643,25 @@ public class PluginTest {
 
         assertEquals("Whistle to Auburnvale", panel.detail(plugin.step));
         assertNull(panel.warning(plugin.step));
+    }
+
+    @Test
+    public void theInfiniteWhistlesSignalIsColouredToo() {
+        // its name ends in "(i)"
+        inventory(ItemID.HG_QUETZALWHISTLE_PERFECTED_INFINITE, 1);
+        WorldPoint here = new WorldPoint(1346, 3319, 0);
+        WorldPoint bank = new WorldPoint(1417, 3353, 0);
+        standAt(here);
+        tick();
+        plugin.trailCompare.update(List.of(), bank, here);
+        Object id = plugin.trailCompare.update(List.of(), bank, here).get(0).get("id");
+        plugin.trailCompare.result(Map.of(
+                "id", id,
+                "path", List.of(here, bank),
+                "transports", List.of(Map.of("origin", here, "destination", bank, "displayInfo", "Quetzal whistle"))));
+        plugin.updateUseItems();
+
+        assertEquals(List.of("Signal"), plugin.wantedOptions().get("Perfected quetzal whistle(i)"));
     }
 
     private void standAt(WorldPoint point) {
