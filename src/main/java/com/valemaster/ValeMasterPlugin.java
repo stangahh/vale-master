@@ -572,12 +572,19 @@ public class ValeMasterPlugin extends Plugin {
             equipment.add(ItemID.BOWSTRING_SPOOL);
         }
 
+        // Wielded, the fletching knife cuts faster but cannot start on logs: that takes a knife in the bag.
+        boolean wielded = Gear.has(items(InventoryID.WORN), ItemID.FLETCHING_KNIFE);
+        if (wielded) {
+            equipment.add(ItemID.KNIFE);
+        }
+
         List<int[]> worn = new ArrayList<>();
         List<Integer> slots = new ArrayList<>();
         carriesBasket = false;
         for (int id : equipment) {
             String name = name(id);
-            int position = BankLayout.wornPosition(id, name);
+            int position =
+                    wielded && id == ItemID.FLETCHING_KNIFE ? BankLayout.OFF_HAND : BankLayout.wornPosition(id, name);
             if (position >= 0) {
                 worn.add(new int[] {position, id});
             } else {
