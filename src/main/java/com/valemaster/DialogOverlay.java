@@ -112,8 +112,8 @@ class DialogOverlay extends Overlay {
         }
         flight(
                 graphics,
-                // Auburnvale is the only place the guide flies to, route known or not.
-                plugin.mapRoutes
+                // Auburnvale is by the bank. To a totem the map's route may fly elsewhere, which it does not tell us.
+                plugin.mapRoutes && plugin.bankNext()
                         || plugin.trailCompare.uses(
                                 "whistle", client.getLocalPlayer().getWorldLocation()));
         Widget title = client.getWidget(InterfaceID.Skillmulti.TITLE);
