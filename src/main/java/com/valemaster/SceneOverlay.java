@@ -157,6 +157,7 @@ class SceneOverlay extends Overlay {
         if (itemId > 0) {
             OverlayUtil.renderImageLocation(
                     client, graphics, object.getLocalLocation(), itemManager.getImage(itemId), 200);
+        }
     }
 
     private void outline(Graphics2D graphics, Shape shape, String label, GameObject object) {
