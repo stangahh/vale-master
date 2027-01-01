@@ -48,7 +48,7 @@ class DialogOverlay extends Overlay {
         return List.of();
     }
 
-    /** Marks where to fly on the map the whistle opens, when the drawn route flies there. */
+    /** Marks where to fly on the map the whistle opens, when flying there is on the way. */
     void flight(Graphics2D graphics, boolean flies) {
         if (!flies) {
             return;
@@ -112,7 +112,10 @@ class DialogOverlay extends Overlay {
         }
         flight(
                 graphics,
-                plugin.trailCompare.uses("whistle", client.getLocalPlayer().getWorldLocation()));
+                // Auburnvale is the only place the guide flies to, route known or not.
+                plugin.mapRoutes
+                        || plugin.trailCompare.uses(
+                                "whistle", client.getLocalPlayer().getWorldLocation()));
         Widget title = client.getWidget(InterfaceID.Skillmulti.TITLE);
         if (title == null || title.isHidden()) {
             return null;
