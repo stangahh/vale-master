@@ -604,8 +604,8 @@ public class ValeMasterPlugin extends Plugin {
             }
         }
 
-        // Basket first, so that the knife sits beside the logs it is used on.
-        slots.sort(Comparator.comparingInt(id -> Basket.isBasket(id) ? 0 : 1));
+        // The knife is used on other items all trip, so it goes last of the tools, beside the supplies.
+        slots.sort(Comparator.comparingInt(ValeMasterPlugin::toolOrder));
 
         loadout.clear();
         withdraw.clear();
@@ -625,6 +625,22 @@ public class ValeMasterPlugin extends Plugin {
                 loadout.add(id);
             }
         }
+    }
+
+    private static int toolOrder(int id) {
+        if (Basket.isBasket(id)) {
+            return 0;
+        }
+        if (id == ItemID.KNIFE || id == ItemID.FLETCHING_KNIFE) {
+            return 2;
+        }
+        // The whistle is ahead of the knife, and the spool and strings follow it.
+        return id == ItemID.HG_QUETZALWHISTLE_BASIC
+                        || id == ItemID.HG_QUETZALWHISTLE_ENHANCED
+                        || id == ItemID.HG_QUETZALWHISTLE_PERFECTED
+                        || id == ItemID.HG_QUETZALWHISTLE_PERFECTED_INFINITE
+                ? 1
+                : 3;
     }
 
     private String name(int id) {
