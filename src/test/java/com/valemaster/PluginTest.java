@@ -193,6 +193,16 @@ public class PluginTest {
     }
 
     @Test
+    public void openingABankMenuAwayFromTheGuideDoesNotCrash() {
+        stocked(3, 0);
+        bank(ItemID.REDWOOD_LOGS, 500, ItemID.REDWOOD_HIKING_STAFF, 21);
+        tick();
+        plugin.step = null;
+
+        assertTrue(plugin.wantedOptions().isEmpty());
+    }
+
+    @Test
     public void onlyPremadeWithNothingPremadeSaysSo() {
         when(config.method()).thenReturn(ValeMasterConfig.Method.PREMADE);
         bank(ItemID.MAPLE_LOGS, 500);

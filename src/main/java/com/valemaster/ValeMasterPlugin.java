@@ -930,6 +930,10 @@ public class ValeMasterPlugin extends Plugin {
     /** The right-click options worth picking now, by item or object name. */
     Map<String, List<String>> wantedOptions() {
         Map<String, List<String>> wanted = new HashMap<>(shortcutOptions);
+        // Away from the valley there is no step, but the last withdraw list remains.
+        if (step == null) {
+            return wanted;
+        }
         for (int id : useItems) {
             if (Basket.isBasket(id)) {
                 // A forestry basket's Fill opens a level down, where "Log basket" is what to fill.
