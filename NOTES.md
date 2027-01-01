@@ -38,3 +38,7 @@ The daily CI run also builds against the next RuneLite release (`-Puse.snapshot`
 ## Bug reports
 
 The **Debug logging** setting writes `VALE` lines to `.runelite/plugin-data/vale-master/debug.log`, and running the client with `--debug` puts them in the client log: your position, clicks, item changes, totem varbits and each step the plugin chose.
+
+## Reimagined World Map
+
+Used when Shortest Path is off. It follows Shortest Path's `path` message with a `target`, draws the route itself and answers no `query`, so there is no line, teleport or shortcut to read. `guideMap` sends each new stop (the totem, or every bank) and `clear` on leaving. Flowers are only outlined, and text must not assume the way is walked.

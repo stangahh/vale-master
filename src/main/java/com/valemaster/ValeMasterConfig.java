@@ -105,7 +105,7 @@ public interface ValeMasterConfig extends Config {
     @ConfigItem(
             keyName = "shortestPath",
             name = "Shortest Path directions",
-            description = "Draw the way to the next stop, worked out by the Shortest Path plugin and in its colour",
+            description = "Draw the way to the next stop, using the Shortest Path or Reimagined World Map plugin",
             position = 5)
     default boolean shortestPath() {
         return true;

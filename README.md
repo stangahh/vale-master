@@ -7,7 +7,7 @@ Guides you through the Vale Totems minigame, from packing at the bank to each to
 Open **Plugin Hub** in RuneLite, search for **Vale Master** and click **Install**. Two other plugins add to it:
 
 - **Bank Tags** (built into RuneLite): the bank loadout view. Without it, the items are just outlined in your bank. If you turn it on, close and reopen the bank.
-- **Shortest Path** (Plugin Hub): directions on the ground and map.
+- **Shortest Path** or **Reimagined World Map** (Plugin Hub): directions on the ground and map.
 
 ## Getting started
 
@@ -38,6 +38,8 @@ A filled item means a left click is enough. An outline alone means right-click i
 
 With **Shortest Path** installed, a single line shows the way to your next stop. It goes through a pair of ent trail flowers when the detour is small, and only uses a teleport item if that saves at least 30 tiles.
 
+**Reimagined World Map** works too. It gets your next stop and draws the way in its own style. Keep its "Follow other plugins' directions" setting on, and set its "Route planner" to its own, not Shortest Path. The route goes from totem to totem. Nearby ent trail flowers are outlined, chosen by straight-line distance, and shortcuts and teleport items are not highlighted by this plugin. If both plugins are on, Shortest Path is used.
+
 ![The route to the next totem going through two numbered ent trail flowers, with a prompt to fletch on the way](docs/route.png)
 
 ## Settings
@@ -48,7 +50,7 @@ With **Shortest Path** installed, a single line shows the way to your next stop.
 | **Decorations** | Ready-made first and then fletch, only ready-made, or only fletch. |
 | **Fletch for** | **Fastest XP** makes shields (2 logs each) once you can. **Fewest logs** makes bows or staves (1 log each). |
 | **Outfit** | Graceful or Carpenter's. Auto picks by your Agility level. |
-| **Shortest Path directions** | Draws the line to your next stop. |
+| **Shortest Path directions** | Draws the way to your next stop. |
 | **Collect offerings at** | How big a pile gets before it suggests collecting. |
 | **Ent trail detour** | Most extra tiles the flowers can add to your route. 0 turns them off. |
 | **Offerings panel** | Lists what's waiting at each site. |

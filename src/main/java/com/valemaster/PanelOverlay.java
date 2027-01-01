@@ -97,11 +97,13 @@ class PanelOverlay extends OverlayPanel {
     String headline(Planner.Step step) {
         String totem = step.site == null ? "" : " totem " + (step.site.ordinal() + 1);
         int flowers = plugin.trailRoute.shown().size();
-        if (flowers > 0) {
+        // With the map's route going past them, flowers are only outlined.
+        if (flowers > 0 && !plugin.mapRoutes) {
             return "Step on flower " + (3 - flowers);
         }
         if (plugin.cue != Planner.Cue.NONE) {
-            return "Run to" + totem;
+            // Reimagined World Map may teleport, which it does not tell us.
+            return (plugin.mapRoutes || travel() != null ? "Go to" : "Run to") + totem;
         }
         switch (step.action) {
             case BANK:
@@ -137,6 +139,13 @@ class PanelOverlay extends OverlayPanel {
         String make = supplies == null ? "" : "Make " + total + " " + plural(supplies.decoration.name, total);
         switch (plugin.cue) {
             case RUN:
+                // Clicking the totem would walk there, past any teleport.
+                if (travel() != null) {
+                    return travel();
+                }
+                if (plugin.mapRoutes) {
+                    return step.stringing > 0 ? "String on the way" : "Fletch on the way";
+                }
                 return step.stringing > 0 ? "Click there, then string" : "Click there, then fletch";
             case FLETCH_NOW:
                 return step.stringing > 0
@@ -280,7 +289,7 @@ class PanelOverlay extends OverlayPanel {
             return "Offerings pile is full. Collect it to build here";
         }
         if (plugin.shortestPathMissing) {
-            return "Turn on the Shortest Path plugin";
+            return "Turn on Shortest Path or Reimagined World Map";
         }
         return plugin.bankOpen() && !plugin.bankTagsEnabled()
                 ? "Turn on Bank Tags and reopen the bank for the loadout view"

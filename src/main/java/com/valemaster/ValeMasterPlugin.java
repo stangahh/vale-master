@@ -236,6 +236,8 @@ public class ValeMasterPlugin extends Plugin {
     boolean bankSeen;
     boolean carriesBasket;
     boolean shortestPathMissing;
+    /** Whether Reimagined World Map is drawing the way, so nothing is known about its route. */
+    boolean mapRoutes;
     /** Bows are being made, the spool is empty and there are strings to fill it with. */
     boolean emptySpool;
 
@@ -259,6 +261,9 @@ public class ValeMasterPlugin extends Plugin {
     final List<TileObject> shortcutObjects = new ArrayList<>();
     /** Each shortcut's object name and option, for its right-click menu. */
     private final Map<String, List<String>> shortcutOptions = new HashMap<>();
+    /** What Reimagined World Map was last asked to route to, or null. */
+    private Object guided;
+
     /** Whether Shortest Path is holding this plugin's route settings. */
     private boolean overridden;
 
@@ -444,7 +449,9 @@ public class ValeMasterPlugin extends Plugin {
         if (!config.shortestPath()) {
             releaseShortestPath();
         }
-        shortestPathMissing = config.shortestPath() && !shortestPathEnabled();
+        boolean shortestPath = enabled("Shortest Path");
+        mapRoutes = config.shortestPath() && !shortestPath && enabled("Reimagined World Map");
+        shortestPathMissing = config.shortestPath() && !shortestPath && !mapRoutes;
         List<WorldPoint> flowers = config.shortestPath() ? trailRoute.remaining() : List.of();
         // Shortest Path is given every bank, as only it knows which is quickest to reach.
         Object destination = !config.shortestPath() || target == null && flowers.isEmpty()
@@ -452,6 +459,14 @@ public class ValeMasterPlugin extends Plugin {
                 : step.action == Planner.Action.BANK
                         ? Set.copyOf(BANKS)
                         : step.site == null ? null : step.site.location;
+        if (mapRoutes) {
+            guideMap(destination);
+            // No line of ours to draw or measure.
+            flowers = List.of();
+            destination = null;
+        } else if (guided != null) {
+            releaseShortestPath();
+        }
         trailCompare.limit = config.trailDetour();
         List<Map<String, Object>> queries = trailCompare.update(flowers, destination, here);
         if (!queries.isEmpty()) {
@@ -471,7 +486,7 @@ public class ValeMasterPlugin extends Plugin {
         boolean measured = trailCompare.measured(trailRoute.remaining());
         if (measured && trailCompare.extra() > config.trailDetour()) {
             trailRoute.reject();
-        } else if (measured || !config.shortestPath() || shortestPathMissing) {
+        } else if (measured || !config.shortestPath() || shortestPathMissing || mapRoutes) {
             // Without a route to measure, the straight line picking is all there is.
             trailRoute.confirm();
         }
@@ -1070,6 +1085,7 @@ public class ValeMasterPlugin extends Plugin {
 
     /** Drops the route settings last given to Shortest Path. */
     private void releaseShortestPath() {
+        guided = null;
         if (overridden) {
             overridden = false;
             eventBus.post(new PluginMessage("shortestpath", "clear"));
@@ -1085,9 +1101,27 @@ public class ValeMasterPlugin extends Plugin {
         return !routeHidden.contains(setting);
     }
 
-    private boolean shortestPathEnabled() {
+    private boolean enabled(String plugin) {
         return pluginManager.getPlugins().stream()
-                .anyMatch(p -> p.getName().equals("Shortest Path") && pluginManager.isPluginEnabled(p));
+                .anyMatch(p -> plugin.equals(p.getName()) && pluginManager.isPluginEnabled(p));
+    }
+
+    /**
+     * Reimagined World Map follows Shortest Path's messages and draws the way itself. It answers no queries, so it
+     * only gets the next stop, or every bank to pick from.
+     */
+    private void guideMap(Object next) {
+        if (next == null) {
+            if (guided != null) {
+                releaseShortestPath();
+            }
+        } else if (!next.equals(guided)) {
+            guided = next;
+            overridden = true;
+            tracker.log(
+                    "map route to " + (next instanceof WorldPoint ? TrailCompare.tile((WorldPoint) next) : "a bank"));
+            eventBus.post(new PluginMessage("shortestpath", "path", Map.of("target", next)));
+        }
     }
 
     private Map<Integer, Integer> items(int containerId) {

@@ -34,7 +34,10 @@ import net.runelite.api.widgets.Widget;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.eventbus.EventBus;
+import net.runelite.client.events.PluginMessage;
 import net.runelite.client.game.ItemManager;
+import net.runelite.client.plugins.Plugin;
+import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.plugins.PluginManager;
 import net.runelite.client.plugins.banktags.BankTagsPlugin;
 import net.runelite.client.plugins.banktags.BankTagsService;
@@ -200,6 +203,35 @@ public class PluginTest {
         plugin.step = null;
 
         assertTrue(plugin.wantedOptions().isEmpty());
+    }
+
+    /** getName() is final and reads this. */
+    @PluginDescriptor(name = "Reimagined World Map")
+    private static class WorldMap extends Plugin {}
+
+    @Test
+    public void reimaginedWorldMapIsSentTheNextStopOnce() {
+        Plugin map = new WorldMap();
+        when(pluginManager.getPlugins()).thenReturn(List.of(map));
+        when(pluginManager.isPluginEnabled(map)).thenReturn(true);
+        when(config.shortestPath()).thenReturn(true);
+        stocked(3, 21);
+        basketHolds("28 x Redwood logs");
+        bank(ItemID.REDWOOD_LOGS, 500);
+
+        tick();
+        tick();
+        tick();
+
+        ArgumentCaptor<PluginMessage> sent = ArgumentCaptor.forClass(PluginMessage.class);
+        verify(eventBus).post(sent.capture());
+        assertEquals("path", sent.getValue().getName());
+        assertEquals(plugin.step.site.location, sent.getValue().getData().get("target"));
+        assertFalse(plugin.shortestPathMissing);
+        // The map may teleport there, so nothing says to run or click.
+        plugin.cue = Planner.Cue.RUN;
+        assertTrue(panel.headline(plugin.step).startsWith("Go to totem"));
+        assertEquals("Fletch on the way", panel.detail(plugin.step));
     }
 
     @Test

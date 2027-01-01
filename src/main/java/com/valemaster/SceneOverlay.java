@@ -60,7 +60,7 @@ class SceneOverlay extends Overlay {
             GameObject object = (collect ? plugin.offeringObjects : plugin.totemObjects).get(step.site);
             if (object != null) {
                 String label = step.action.name().charAt(0)
-                        + step.action.name().substring(1).toLowerCase();
+                        + step.action.name().substring(1).toLowerCase().replace('_', ' ');
                 outline(graphics, object.getConvexHull(), label, object);
                 icon(graphics, object, iconFor(step));
             }
