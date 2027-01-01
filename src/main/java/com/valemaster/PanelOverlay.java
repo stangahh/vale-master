@@ -127,7 +127,7 @@ class PanelOverlay extends OverlayPanel {
                 return step.stringing > 0 ? "Click there, then string" : "Click there, then fletch";
             case FLETCH_NOW:
                 return step.stringing > 0
-                        ? "String now. " + step.stringing + " bows"
+                        ? "String now. " + step.stringing + " " + plural("bow", step.stringing)
                         : "Fletch now. Make " + total + " "
                                 + (supplies == null ? "" : plural(supplies.decoration.name, total));
             case KEEP_RUNNING:
@@ -180,7 +180,7 @@ class PanelOverlay extends OverlayPanel {
                         ? "Make " + step.toFletch + " " + plural(supplies.decoration.name, step.toFletch)
                         : make;
             case STRING:
-                return "String " + step.stringing + " bows";
+                return "String " + step.stringing + " " + plural("bow", step.stringing);
             case COLLECT:
                 return "Click the pile at" + totem;
             default:

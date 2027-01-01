@@ -702,9 +702,7 @@ public class ValeMasterPlugin extends Plugin {
         }
         // Building and decorating are clicks on the totem, so only fletching marks its items.
         boolean prompted = cue == Planner.Cue.FLETCH_NOW;
-        // Each bow is its own two clicks, so these stay marked after the first, while on the move.
-        boolean stringNow = step.action == Planner.Action.STRING || prompted || cue == Planner.Cue.KEEP_RUNNING;
-        if (supplies != null && step.stringing > 0 && stringNow) {
+        if (supplies != null && step.stringing > 0 && (step.action == Planner.Action.STRING || prompted)) {
             useItems.add(ItemID.BOWSTRING_SPOOL);
             supplies.tier.unstrung().forEach(bow -> useItems.add(bow.id));
         } else if (supplies != null && (step.action == Planner.Action.FLETCH || prompted)) {
