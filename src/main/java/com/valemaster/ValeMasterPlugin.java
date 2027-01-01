@@ -381,7 +381,7 @@ public class ValeMasterPlugin extends Plugin {
         if (supplies != null && step.site != null) {
             boolean spool = Gear.has(carried, ItemID.BOWSTRING_SPOOL);
             int strings = spool ? client.getVarbitValue(VarbitID.BOWSTRING_SPOOL_CHARGES) : 0;
-            step = Planner.string(step, totems.get(step.site), supplies.tier, here, items(InventoryID.INV), strings);
+            step = Planner.string(step, totems.get(step.site), supplies.tier, here, bag(), strings);
         }
         updateLoadout(owned, carried, fletching);
         guideLoading();
@@ -717,6 +717,14 @@ public class ValeMasterPlugin extends Plugin {
     boolean knifeInBag() {
         Map<Integer, Integer> bag = items(InventoryID.INV);
         return Gear.has(bag, ItemID.KNIFE, ItemID.FLETCHING_KNIFE);
+    }
+
+    /** The item in each inventory slot, in order. */
+    private int[] bag() {
+        ItemContainer inventory = client.getItemContainer(InventoryID.INV);
+        return inventory == null
+                ? new int[0]
+                : Arrays.stream(inventory.getItems()).mapToInt(Item::getId).toArray();
     }
 
     boolean stringsInBag() {

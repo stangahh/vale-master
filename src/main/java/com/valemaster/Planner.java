@@ -190,13 +190,12 @@ final class Planner {
     }
 
     /**
-     * Adds any stringing to a step: the next totem's four, and only once nothing it needs is left to fletch, so
-     * that the player is not swapping between knife and spool for every bow.
+     * Adds any stringing to a step, once nothing the next totem needs is left to fletch. The totem takes the
+     * decorations that come first in the bag, so only the unstrung bows among those want a string.
      *
-     * @param strings bow strings on a carried spool
+     * @param bag the item in each inventory slot, in order
      */
-    static Step string(
-            Step step, TotemState totem, Tier tier, WorldPoint player, Map<Integer, Integer> inventory, int strings) {
+    static Step string(Step step, TotemState totem, Tier tier, WorldPoint player, int[] bag, int strings) {
         if (step.toFletch > 0
                 || step.site == null
                 || step.action == Action.BANK
@@ -206,13 +205,17 @@ final class Planner {
         }
         boolean waiting = step.action == Action.WAIT || !totem.pending();
         int needed = waiting ? 4 : 4 - totem.decorations;
-        int strung = tier.strung().stream()
-                .mapToInt(d -> Gear.count(inventory, d.id))
-                .sum();
-        int unstrung = tier.unstrung().stream()
-                .mapToInt(d -> Gear.count(inventory, d.id))
-                .sum();
-        int count = Math.max(0, Math.min(Math.min(unstrung, needed - strung), strings));
+        int unstrung = 0;
+        for (int i = 0; i < bag.length && needed > 0; i++) {
+            int id = bag[i];
+            if (tier.decorations.stream().anyMatch(d -> d.id == id)) {
+                needed--;
+                if (tier.unstrung().stream().anyMatch(d -> d.id == id)) {
+                    unstrung++;
+                }
+            }
+        }
+        int count = Math.max(0, Math.min(unstrung, strings));
         if (count == 0) {
             return step;
         }
