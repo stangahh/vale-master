@@ -5,7 +5,6 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.Shape;
-import java.util.Comparator;
 import java.util.List;
 import javax.inject.Inject;
 import net.runelite.api.Animation;
@@ -54,7 +53,7 @@ class SceneOverlay extends Overlay {
         if (!plugin.inValley || step == null) {
             return null;
         }
-        if (step.action == Planner.Action.BANK || step.action == Planner.Action.WITHDRAW_LOGS && !plugin.bankOpen()) {
+        if (plugin.bankNext()) {
             bank(graphics);
         } else if (step.site != null) {
             boolean collect = step.action == Planner.Action.COLLECT;
@@ -117,24 +116,16 @@ class SceneOverlay extends Overlay {
         if (player == null) {
             return;
         }
-        List<WorldPoint> path = plugin.trailCompare.ahead(player.getWorldLocation());
-        WorldPoint end = path.isEmpty() ? player.getWorldLocation() : path.get(path.size() - 1);
-        GameObject booth = plugin.bankObjects.stream()
-                .min(Comparator.comparingInt(object -> object.getWorldLocation().distanceTo(end)))
-                .orElse(null);
-        NPC banker = plugin.bankers.stream()
-                .min(Comparator.comparingInt(npc -> npc.getWorldLocation().distanceTo(end)))
-                .orElse(null);
-        if (banker != null
-                && (booth == null
-                        || banker.getWorldLocation().distanceTo(end)
-                                < booth.getWorldLocation().distanceTo(end))) {
+        Object target = plugin.bankTarget(player.getWorldLocation());
+        if (target instanceof NPC) {
+            NPC banker = (NPC) target;
             if (banker.getConvexHull() != null) {
                 OverlayUtil.renderPolygon(graphics, banker.getConvexHull(), config.color());
                 OverlayUtil.renderActorOverlayImage(
                         graphics, banker, itemManager.getImage(bankIcon()), config.color(), banker.getLogicalHeight());
             }
-        } else if (booth != null) {
+        } else if (target != null) {
+            GameObject booth = (GameObject) target;
             outline(graphics, booth.getConvexHull(), "Bank", booth);
             icon(graphics, booth, bankIcon());
         }

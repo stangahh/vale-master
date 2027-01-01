@@ -4,10 +4,17 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import java.awt.Color;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import net.runelite.api.MenuEntry;
 import org.junit.Test;
 
 public class ClicksTest {
@@ -16,6 +23,32 @@ public class ClicksTest {
         assertTrue(MenuHighlight.matches("Withdraw-1", List.of("=Withdraw-1")));
         assertFalse(MenuHighlight.matches("Withdraw-10", List.of("=Withdraw-1")));
         assertTrue(MenuHighlight.matches("Log basket", List.of("Log")));
+    }
+
+    private static MenuEntry withdraw(String option) {
+        MenuEntry entry = mock(MenuEntry.class);
+        when(entry.getOption()).thenReturn(option);
+        when(entry.getTarget()).thenReturn("Redwood logs");
+        return entry;
+    }
+
+    @Test
+    public void onlyOneWithdrawOptionIsMarked() {
+        Map<String, List<String>> wanted = Map.of("Redwood logs", List.of("=Withdraw-14", "?=Withdraw-X"));
+        MenuEntry typed = withdraw("Withdraw-14");
+        MenuEntry any = withdraw("Withdraw-X");
+        MenuHighlight.apply(new MenuEntry[] {typed, any}, wanted, Color.GREEN);
+        verify(typed).setOption("<col=00ff00>Withdraw-14</col>");
+        verify(any, never()).setOption(anyString());
+
+        MenuHighlight.apply(new MenuEntry[] {any}, wanted, Color.GREEN);
+        verify(any).setOption("<col=00ff00>Withdraw-X</col>");
+    }
+
+    @Test
+    public void aListsKeyIsNotPartOfTheName() {
+        assertTrue(MenuHighlight.matches("6. Nemus Retreat", List.of("Nemus Retreat")));
+        assertFalse(MenuHighlight.matches("Withdraw-10", List.of("=Withdraw-1")));
     }
 
     @Test

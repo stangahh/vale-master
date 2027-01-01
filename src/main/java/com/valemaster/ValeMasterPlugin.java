@@ -7,12 +7,14 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import javax.inject.Inject;
 import net.runelite.api.ChatMessageType;
@@ -21,6 +23,7 @@ import net.runelite.api.GameObject;
 import net.runelite.api.GameState;
 import net.runelite.api.Item;
 import net.runelite.api.ItemContainer;
+import net.runelite.api.MenuAction;
 import net.runelite.api.MenuEntry;
 import net.runelite.api.NPC;
 import net.runelite.api.NPCComposition;
@@ -787,11 +790,77 @@ public class ValeMasterPlugin extends Plugin {
         }
     }
 
-    @Subscribe
+    /** Runs after other plugins have built the menu. */
+    @Subscribe(priority = -1)
     public void onMenuOpened(MenuOpened event) {
         Map<String, List<String>> wanted = wantedOptions();
         MenuHighlight.describe(event.getMenuEntries(), wanted).forEach(menu -> tracker.log("menu " + menu));
         MenuHighlight.apply(event.getMenuEntries(), wanted, config.color());
+        colourTargets(event.getMenuEntries());
+    }
+
+    private static final Set<MenuAction> OBJECT_OPTIONS = EnumSet.of(
+            MenuAction.GAME_OBJECT_FIRST_OPTION,
+            MenuAction.GAME_OBJECT_SECOND_OPTION,
+            MenuAction.GAME_OBJECT_THIRD_OPTION,
+            MenuAction.GAME_OBJECT_FOURTH_OPTION,
+            MenuAction.GAME_OBJECT_FIFTH_OPTION);
+
+    /** The option on the totem, pile, booth or banker that the guide is sending the player to. */
+    private void colourTargets(MenuEntry[] entries) {
+        Player player = client.getLocalPlayer();
+        if (!inValley || step == null || player == null) {
+            return;
+        }
+        if (bankNext()) {
+            Object bank = bankTarget(player.getWorldLocation());
+            if (bank instanceof NPC) {
+                MenuHighlight.apply(entries, entry -> entry.getNpc() == bank, "Bank", config.color());
+            } else if (bank != null) {
+                MenuHighlight.apply(entries, on((GameObject) bank), "Bank", config.color());
+            }
+        } else if (step.site != null) {
+            // Carving has its own window, so only these are options on an object.
+            boolean collect = step.action == Planner.Action.COLLECT;
+            String option = collect
+                    ? "Claim"
+                    : step.action == Planner.Action.BUILD
+                            ? "Build"
+                            : step.action == Planner.Action.DECORATE ? "Decorate" : null;
+            GameObject object = (collect ? offeringObjects : totemObjects).get(step.site);
+            if (option != null && object != null) {
+                MenuHighlight.apply(entries, on(object), option, config.color());
+            }
+        }
+    }
+
+    /** Matches menu entries on this object and no other of its kind. */
+    private static Predicate<MenuEntry> on(GameObject object) {
+        return entry -> OBJECT_OPTIONS.contains(entry.getType())
+                && entry.getIdentifier() == object.getId()
+                && entry.getParam0() == object.getSceneMinLocation().getX()
+                && entry.getParam1() == object.getSceneMinLocation().getY();
+    }
+
+    boolean bankNext() {
+        return step.action == Planner.Action.BANK || step.action == Planner.Action.WITHDRAW_LOGS && !bankOpen();
+    }
+
+    /** The booth or banker the line leads to, or the nearest one without a line: a GameObject, an NPC or null. */
+    Object bankTarget(WorldPoint from) {
+        List<WorldPoint> path = trailCompare.ahead(from);
+        WorldPoint end = path.isEmpty() ? from : path.get(path.size() - 1);
+        GameObject booth = bankObjects.stream()
+                .min(Comparator.comparingInt(object -> object.getWorldLocation().distanceTo(end)))
+                .orElse(null);
+        NPC banker = bankers.stream()
+                .min(Comparator.comparingInt(npc -> npc.getWorldLocation().distanceTo(end)))
+                .orElse(null);
+        boolean nearer = banker != null
+                && (booth == null
+                        || banker.getWorldLocation().distanceTo(end)
+                                < booth.getWorldLocation().distanceTo(end));
+        return nearer ? banker : booth;
     }
 
     /** Looks for the object of each shortcut on the line, beside where it is used from. */
@@ -887,7 +956,7 @@ public class ValeMasterPlugin extends Plugin {
             return List.of("=Withdraw-" + quantity);
         }
         // The amount last typed is offered by its number.
-        return List.of("=Withdraw-" + quantity, "=Withdraw-X");
+        return List.of("=Withdraw-" + quantity, "?=Withdraw-X");
     }
 
     /** Whether a left click on the item does what the step needs. */
