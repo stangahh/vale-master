@@ -18,6 +18,7 @@ InventoryID.INV=93
 InventoryID.WORN=94
 ItemID.BOWSTRING_SPOOL=31052 Bow string spool
 ItemID.BOW_STRING=1777 Bow string
+ItemID.COINS=995 Coins
 ItemID.ENT_TOTEMS_LOOT=31054 Vale offerings
 ItemID.FLETCHING_KNIFE=31043 Fletching knife
 ItemID.FORESTRY_BASKET_CLOSED=28143 Forestry basket

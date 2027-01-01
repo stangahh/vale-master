@@ -5,6 +5,7 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.Shape;
+import java.awt.image.BufferedImage;
 import java.util.List;
 import javax.inject.Inject;
 import net.runelite.api.Animation;
@@ -122,17 +123,18 @@ class SceneOverlay extends Overlay {
             if (banker.getConvexHull() != null) {
                 OverlayUtil.renderPolygon(graphics, banker.getConvexHull(), config.color());
                 OverlayUtil.renderActorOverlayImage(
-                        graphics, banker, itemManager.getImage(bankIcon()), config.color(), banker.getLogicalHeight());
+                        graphics, banker, bankIcon(), config.color(), banker.getLogicalHeight());
             }
         } else if (target != null) {
             GameObject booth = (GameObject) target;
             outline(graphics, booth.getConvexHull(), "Bank", booth);
-            icon(graphics, booth, bankIcon());
+            image(graphics, booth, bankIcon());
         }
     }
 
-    private int bankIcon() {
-        return plugin.supplies == null ? plugin.knife : plugin.supplies.tier.logId;
+    /** A coin pile says "bank" whatever is carried, including before the supplies are known. */
+    private BufferedImage bankIcon() {
+        return itemManager.getImage(ItemID.COINS, 10_000, false);
     }
 
     /** What is used on the totem or pile, or -1 where there is nothing to do but wait. */
@@ -162,9 +164,12 @@ class SceneOverlay extends Overlay {
 
     private void icon(Graphics2D graphics, GameObject object, int itemId) {
         if (itemId > 0) {
-            OverlayUtil.renderImageLocation(
-                    client, graphics, object.getLocalLocation(), itemManager.getImage(itemId), 200);
+            image(graphics, object, itemManager.getImage(itemId));
         }
+    }
+
+    private void image(Graphics2D graphics, GameObject object, BufferedImage image) {
+        OverlayUtil.renderImageLocation(client, graphics, object.getLocalLocation(), image, 200);
     }
 
     private void outline(Graphics2D graphics, Shape shape, String label, GameObject object) {
