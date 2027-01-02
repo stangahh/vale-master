@@ -19,8 +19,11 @@ import net.runelite.client.ui.overlay.OverlayLayer;
 import net.runelite.client.ui.overlay.OverlayPosition;
 import net.runelite.client.ui.overlay.components.TextComponent;
 
-/** Says which wood the filtered bank shows and why, in the space the layout leaves under the gear. */
-class BankReasonOverlay extends Overlay {
+/**
+ * Outlines the bank's Empty containers button when it is the next click, and says which wood the filtered bank
+ * shows and why, in the space the layout leaves under the gear.
+ */
+class BankOverlay extends Overlay {
     /**
      * Under the five rows of gear and left of the inventory, in the bank's grid of 48 by 36. The grid starts
      * 51 in, as tag tabs cover the left edge.
@@ -33,7 +36,10 @@ class BankReasonOverlay extends Overlay {
     @Inject
     private ValeMasterPlugin plugin;
 
-    BankReasonOverlay() {
+    @Inject
+    private ValeMasterConfig config;
+
+    BankOverlay() {
         setPosition(OverlayPosition.DYNAMIC);
         setLayer(OverlayLayer.MANUAL);
         drawAfterInterface(InterfaceID.BANKMAIN);
@@ -41,6 +47,18 @@ class BankReasonOverlay extends Overlay {
 
     @Override
     public Dimension render(Graphics2D graphics) {
+        Widget button = client.getWidget(InterfaceID.Bankmain.DEPOSITCONTAINERS);
+        if (plugin.inValley
+                && plugin.step != null
+                && plugin.emptyWithButton()
+                && button != null
+                && !button.isHidden()) {
+            Color colour = config.color();
+            graphics.setColor(new Color(colour.getRed(), colour.getGreen(), colour.getBlue(), 60));
+            graphics.fill(button.getBounds());
+            graphics.setColor(colour);
+            graphics.draw(button.getBounds());
+        }
         Widget items = client.getWidget(InterfaceID.Bankmain.ITEMS);
         Gear.Supplies supplies = plugin.supplies;
         if (!plugin.inValley

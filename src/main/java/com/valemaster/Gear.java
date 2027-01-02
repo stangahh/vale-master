@@ -28,6 +28,8 @@ final class Gear {
         final Tier tier;
         final ValeMasterConfig.Method method;
         final Tier.Decoration decoration;
+        /** Whether there is enough for half a loop. */
+        boolean halfLoop;
 
         boolean premade() {
             return method == ValeMasterConfig.Method.PREMADE;
@@ -82,8 +84,13 @@ final class Gear {
         int free = SLOTS - otherSlots;
         // Each totem still needs a log to build it, however many decorations there are. With a basket one
         // slot stays clear of decorations to empty logs into, or enough for a shield and a build log.
-        int buildable = Math.min(totems, count(available, supplies.tier.logId));
-        int reserved = premadeOnly ? 1 : 2 * cost - 1;
+        int logsLeft = count(available, supplies.tier.logId);
+        int buildable = Math.min(totems, logsLeft);
+        int reserved = 2 * cost - 1;
+        // With too few logs to fletch what those slots keep out, decorations have to fill them.
+        if (premadeOnly || logsLeft < 1 + cost * Math.max(0, 4 - (free - reserved))) {
+            reserved = 1;
+        }
         int room = Math.max(0, Math.min(4 * buildable, basket ? free - reserved : free));
 
         Map<Integer, Integer> decorations = new LinkedHashMap<>();
@@ -119,10 +126,11 @@ final class Gear {
     }
 
     static int decorations(Map<Integer, Integer> items, Tier tier, int fletching) {
-        return tier.decorations.stream()
-                .filter(d -> d.level <= fletching)
-                .mapToInt(d -> count(items, d.id))
-                .sum();
+        int held = 0;
+        for (Tier.Decoration decoration : tier.decorations) {
+            held += decoration.level <= fletching ? count(items, decoration.id) : 0;
+        }
+        return held;
     }
 
     /**
@@ -171,6 +179,7 @@ final class Gear {
                             ? premade >= 4 * HALF_LOOP
                             : logs + used * cost >= HALF_LOOP * (1 + 4 * cost));
             if (covers) {
+                supplies.halfLoop = true;
                 return supplies;
             }
             fallback = fallback == null ? supplies : fallback;
@@ -204,25 +213,10 @@ final class Gear {
         return null;
     }
 
-    /**
-     * Why this wood was picked and how to change it, in words for the player.
-     *
-     * @param best what the bank and everything carried would give
-     */
-    static String reason(
-            Supplies chosen,
-            Supplies best,
-            int inBasket,
-            String basketName,
-            Map<Integer, Integer> owned,
-            int fletching,
-            Tier only) {
+    /** Why this wood was picked and how to change it, in words for the player. */
+    static String reason(Supplies chosen, Map<Integer, Integer> owned, int fletching, Tier only) {
         if (only != null) {
             return "You picked " + only.title.toLowerCase() + " in the Logs setting. Set it to Auto to use your best.";
-        }
-        if (best != null && best.tier.ordinal() > chosen.tier.ordinal()) {
-            return (inBasket > 0 ? "Your " + basketName + " still has " + inBasket : "You have some in your bag")
-                    + ", so they get used first. To switch, bank them or set Logs to " + best.tier.title + ".";
         }
         for (int i = Tier.values().length - 1; i > chosen.tier.ordinal(); i--) {
             Tier better = Tier.values()[i];

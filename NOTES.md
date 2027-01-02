@@ -41,4 +41,4 @@ The **Debug logging** setting writes `VALE` lines to `.runelite/plugin-data/vale
 
 ## Reimagined World Map
 
-Used when Shortest Path is off. It follows Shortest Path's `path` message with a `target`, draws the route itself and answers no `query`, so there is no line, teleport or shortcut to read. `guideMap` sends each new stop (the totem, or every bank) and `clear` on leaving. Flowers are only outlined, and text must not assume the way is walked.
+Used when chosen under Directions, or when Shortest Path is off. Both plugins hear the same messages, so the message also tells Shortest Path to draw nothing. It follows Shortest Path's `path` message with a `target`, draws the route itself and answers no `query`, so there is no line, teleport or shortcut to read. `guideMap` sends each new stop (the totem, or every bank) and `clear` on leaving. Flowers are only outlined, and text must not assume the way is walked.

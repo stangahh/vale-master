@@ -83,14 +83,19 @@ final class Planner {
     static int[] decorationOrder(int[] bag, Tier tier) {
         Map<Integer, Integer> kinds = new java.util.LinkedHashMap<>();
         for (int id : bag) {
-            if (tier.decorations.stream().anyMatch(d -> d.id == id)) {
-                kinds.merge(id, 1, Integer::sum);
+            for (Tier.Decoration decoration : tier.decorations) {
+                if (decoration.id == id) {
+                    kinds.merge(id, 1, Integer::sum);
+                }
             }
         }
-        return kinds.entrySet().stream()
-                .flatMapToInt(kind ->
-                        java.util.stream.IntStream.generate(kind::getKey).limit(kind.getValue()))
-                .toArray();
+        int[] order =
+                new int[kinds.values().stream().mapToInt(Integer::intValue).sum()];
+        int next = 0;
+        for (Map.Entry<Integer, Integer> kind : kinds.entrySet()) {
+            java.util.Arrays.fill(order, next, next += kind.getValue(), kind.getKey());
+        }
+        return order;
     }
 
     private static boolean has(int[] bag, int item) {
@@ -171,6 +176,14 @@ final class Planner {
         }
 
         Site target = here != null && totems.get(here).pending() ? here : null;
+        // Walking past one there is too little for, on the way to one that can be finished.
+        if (target != null
+                && heading != null
+                && totems.get(heading).pending()
+                && !covered(totems.get(here), supplies, inventory, fletching, basket)
+                && covered(totems.get(heading), supplies, inventory, fletching, basket)) {
+            target = heading;
+        }
         List<Site> loop = List.of(Site.values());
         int from = here != null ? here.ordinal() : last != null ? last.ordinal() : -1;
         for (int i = 1; target == null && i <= loop.size(); i++) {
@@ -180,14 +193,26 @@ final class Planner {
             }
         }
         // One behind in the loop may have fallen since, and a trip from the bank can go right past it.
+        Site next = target;
+        // Also kept while passing a totem that needs nothing.
+        if (target != null
+                && target != here
+                && heading != null
+                && totems.get(heading).pending()
+                && detour(player, heading, target) <= KEEP_DETOUR) {
+            target = heading;
+        }
         if (here == null && target != null) {
-            WorldPoint end = target.location;
-            int direct = player.distanceTo(end);
+            Site end = target;
             for (Site site : loop) {
                 if (totems.get(site).pending()
-                        && player.distanceTo(site.location) + site.location.distanceTo(end)
-                                <= direct + (site == heading ? KEEP_DETOUR : DETOUR)
-                        && player.distanceTo(site.location) < player.distanceTo(target.location)) {
+                        && detour(player, site, end) <= DETOUR
+                        // One it would not keep to would send the player back and forth.
+                        && detour(player, site, next) <= KEEP_DETOUR / 2
+                        && player.distanceTo(site.location) < player.distanceTo(target.location)
+                        // Nor one that means going to the bank when the supplies would do for this one.
+                        && (covered(totems.get(site), supplies, inventory, fletching, basket)
+                                || !covered(totems.get(target), supplies, inventory, fletching, basket))) {
                     target = site;
                 }
             }
@@ -222,9 +247,7 @@ final class Planner {
         int toFletch = supplies.method == ValeMasterConfig.Method.FLETCH ? Math.max(0, needed - carried) : 0;
         int logs = Gear.count(inventory, supplies.tier.logId);
         int cost = supplies.decoration.logs;
-        if (!(other && target == here)
-                && (logs + basket < buildLog + cost * toFletch
-                        || supplies.method == ValeMasterConfig.Method.PREMADE && carried < needed)) {
+        if (!(other && target == here) && !covered(totem, supplies, inventory, fletching, basket)) {
             return new Step(Action.BANK, target, 0);
         }
         if (other) {
@@ -266,6 +289,39 @@ final class Planner {
                         ? carried < 4 * totemsWorth || logs + basket < totemsWorth
                         : logs + basket + cost * carried < (1 + 4 * cost) * totemsWorth);
         return step;
+    }
+
+    /** Whether what is carried is enough to finish the totem. */
+    private static boolean covered(
+            TotemState totem, Gear.Supplies supplies, Map<Integer, Integer> inventory, int fletching, int basket) {
+        if (supplies == null) {
+            return false;
+        }
+        boolean other = otherWood(totem, supplies.tier);
+        int buildLog = totem.built() && !other ? 0 : 1;
+        int missing = (other ? 4 : 4 - totem.decorations) - Gear.decorations(inventory, supplies.tier, fletching);
+        int logs = Gear.count(inventory, supplies.tier.logId) + basket;
+        return supplies.premade()
+                ? missing <= 0 && logs >= buildLog
+                : logs >= buildLog + supplies.decoration.logs * Math.max(0, missing);
+    }
+
+    /** What the logs and decorations in a full bag can do for a totem before the basket is emptied, or null. */
+    static Step useUp(Site site, TotemState totem, Gear.Supplies supplies, int decorations, int logs) {
+        if (!totem.pending()) {
+            return logs > 0 ? new Step(Action.WAIT, site, 0) : null;
+        }
+        if (!totem.built()) {
+            return logs > 0 ? new Step(Action.BUILD, site, 0) : null;
+        }
+        if (totem.carved() < 3) {
+            return new Step(Action.CARVE, site, 0);
+        }
+        if (decorations > 0) {
+            return new Step(Action.DECORATE, site, 0);
+        }
+        int makes = Math.min(4 - totem.decorations, logs / supplies.decoration.logs);
+        return makes > 0 ? new Step(Action.FLETCH, site, makes) : null;
     }
 
     /**
@@ -312,6 +368,11 @@ final class Planner {
             return Action.FILL_BASKET;
         }
         return freeSlots > 0 && bankLogs > 0 ? Action.WITHDRAW_LOGS : null;
+    }
+
+    /** Extra tiles to walk to one site by way of another. */
+    private static int detour(WorldPoint from, Site by, Site to) {
+        return from.distanceTo(by.location) + by.location.distanceTo(to.location) - from.distanceTo(to.location);
     }
 
     private static boolean otherWood(TotemState totem, Tier tier) {

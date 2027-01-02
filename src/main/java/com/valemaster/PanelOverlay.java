@@ -107,7 +107,10 @@ class PanelOverlay extends OverlayPanel {
         }
         switch (step.action) {
             case BANK:
-                return plugin.bankOpen() ? "Withdraw your loadout" : "Go to the bank";
+                if (plugin.bankOpen()) {
+                    return plugin.otherLogs ? "Bank your other logs" : "Withdraw your loadout";
+                }
+                return "Go to the bank";
             case WITHDRAW_LOGS:
                 return plugin.bankOpen() ? "Take out all logs" : "Open the bank";
             case FILL_BASKET:
@@ -115,6 +118,9 @@ class PanelOverlay extends OverlayPanel {
             case EMPTY_BASKET:
                 if (plugin.closeToEmpty()) {
                     return "Close the bank";
+                }
+                if (plugin.staleBasket) {
+                    return "Empty your " + plugin.basketName();
                 }
                 return plugin.toDrop == null ? "Empty your basket" : "Drop 1 " + plugin.toDrop.name;
             case BUILD:
@@ -172,7 +178,7 @@ class PanelOverlay extends OverlayPanel {
         switch (step.action) {
             case BANK:
                 if (plugin.bankOpen()) {
-                    return "Take what is outlined";
+                    return plugin.otherLogs ? "Then take what is outlined" : "Take what is outlined";
                 }
                 if (travel() != null) {
                     return travel();
@@ -198,7 +204,14 @@ class PanelOverlay extends OverlayPanel {
                 if (plugin.toDrop != null) {
                     return "Your bag is too full to empty the basket";
                 }
-                return plugin.staleBasket ? "It holds another wood" : "You need the logs in your bag";
+                if (plugin.emptyWithButton()) {
+                    return "Click Empty containers";
+                }
+                if (plugin.staleBasket) {
+                    return "Right-click it, pick "
+                            + (plugin.basketName().startsWith("forestry") ? "Empty or Fill" : "Empty");
+                }
+                return "You need the logs in your bag";
             case BUILD:
                 return "Click the totem" + fletchable;
             case DECORATE:
@@ -295,10 +308,15 @@ class PanelOverlay extends OverlayPanel {
         }
         // The game takes no new totem at a site with this many offerings waiting.
         if (!banking && step.site != null && plugin.totems.get(step.site).offerings >= 15_000) {
-            return "Offerings pile is full. Collect it to build here";
+            return plugin.roomForOfferings()
+                    ? "Offerings pile is full. Collect it to build here"
+                    : "Offerings pile is full. Free a slot, then collect it";
         }
         if (plugin.shortestPathMissing) {
             return "Turn on Shortest Path or Reimagined World Map";
+        }
+        if (plugin.mapSetting != null) {
+            return plugin.mapSetting;
         }
         return plugin.bankOpen() && !plugin.bankTagsEnabled()
                 ? "Turn on Bank Tags and reopen the bank for the loadout view"

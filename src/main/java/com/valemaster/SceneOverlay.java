@@ -27,7 +27,7 @@ import net.runelite.client.ui.overlay.OverlayUtil;
 
 /** Outlines the next thing to click in the world. */
 class SceneOverlay extends Overlay {
-    private static final List<Integer> UNUSED_TRAIL_ANIMATIONS = List.of(12344, 12345);
+    static final List<Integer> UNUSED_TRAIL_ANIMATIONS = List.of(12344, 12345);
 
     @Inject
     private Client client;

@@ -24,7 +24,7 @@ final class TrailRoute {
     private final List<WorldPoint> remaining = new ArrayList<>();
     /** Flowers passed by, not suggested again while they last. */
     private final Set<WorldPoint> ignored = new HashSet<>();
-    /** Pairs whose real route turned out too long, until the destination changes. */
+    /** Pairs that turned out too long a walk, until the destination changes. */
     private final Set<Set<WorldPoint>> tooFar = new HashSet<>();
 
     private WorldPoint heading;
@@ -105,6 +105,8 @@ final class TrailRoute {
         if (remaining.size() == 2 && detour(player, remaining.get(0), remaining.get(1), target) <= maxDetour + SLACK) {
             return;
         }
+        // The way there turned out longer than it looked. Chosen again, it would send the player back and forth.
+        reject();
         remaining.clear();
         confirmed = false;
         int best = maxDetour + 1;

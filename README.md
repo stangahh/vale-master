@@ -36,9 +36,9 @@ A filled item means a left click is enough. An outline alone means right-click i
 
 ## Routes
 
-With **Shortest Path** installed, a single line shows the way to your next stop. It goes through a pair of ent trail flowers when the detour is small, and only uses a teleport item if that saves at least 30 tiles.
+With **Shortest Path** installed, a single line shows the way to your next stop. It goes through a pair of ent trail flowers when the detour is small, and only uses a teleport item if that gets you there sooner.
 
-**Reimagined World Map** works too. It gets your next stop and draws the way in its own style. Keep its "Follow other plugins' directions" setting (under "Own route planner") on, and set its "Route planner" to its own, not Shortest Path. The route goes from totem to totem. Nearby ent trail flowers are outlined, chosen by straight-line distance, and shortcuts and teleport items are not highlighted by this plugin. If both plugins are on, Shortest Path is used.
+**Reimagined World Map** works too. It is best to have only one of the two turned on. With both, pick one under **Directions** in the settings. Reimagined World Map then still shows Shortest Path's route on its map, as a dashed white line, and says so in chat. It gets your next stop and draws the way in its own style. Keep its "Follow other plugins' directions" setting (under "Own route planner") on, and set its "Route planner" to Reimagined World Map. It starts on Shortest Path if you already had that plugin. The route goes from totem to totem. Nearby ent trail flowers are outlined, chosen by straight-line distance, and shortcuts and teleport items are not highlighted by this plugin.
 
 ![The route to the next totem going through two numbered ent trail flowers, with a prompt to fletch on the way](docs/route.png)
 
@@ -50,7 +50,7 @@ With **Shortest Path** installed, a single line shows the way to your next stop.
 | **Decorations** | Ready-made first and then fletch, only ready-made, or only fletch. |
 | **Fletch for** | **Fastest XP** makes shields (2 logs each) once you can. **Fewest logs** makes bows or staves (1 log each). |
 | **Outfit** | Graceful or Carpenter's. Auto picks by your Agility level. |
-| **Shortest Path directions** | Draws the way to your next stop. |
+| **Directions** | Which plugin draws the way to your next stop: Shortest Path, Reimagined World Map, or Off. If you only have one of them turned on, that one is used. |
 | **Collect offerings at** | How big a pile gets before it suggests collecting. |
 | **Ent trail detour** | Most extra tiles the flowers can add to your route. 0 turns them off. |
 | **Offerings panel** | Lists what's waiting at each site. |

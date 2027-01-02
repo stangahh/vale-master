@@ -55,7 +55,11 @@ final class TotemState {
     }
 
     int carved() {
-        return (int) Arrays.stream(sections).filter(s -> s > CARVED_OFFSET).count();
+        int carved = 0;
+        for (int section : sections) {
+            carved += section > CARVED_OFFSET ? 1 : 0;
+        }
+        return carved;
     }
 
     /** Spirits still to carve, as 1-based dialog positions. */

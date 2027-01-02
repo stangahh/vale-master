@@ -49,6 +49,23 @@ public interface ValeMasterConfig extends Config {
         CONSTRUCTION
     }
 
+    enum Directions {
+        SHORTEST_PATH("Shortest Path"),
+        REIMAGINED_WORLD_MAP("Reimagined World Map"),
+        OFF("Off");
+
+        final String label;
+
+        Directions(String label) {
+            this.label = label;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
     enum LogChoice {
         AUTO,
         OAK,
@@ -103,12 +120,13 @@ public interface ValeMasterConfig extends Config {
     }
 
     @ConfigItem(
-            keyName = "shortestPath",
-            name = "Shortest Path directions",
-            description = "Draw the way to the next stop, using the Shortest Path or Reimagined World Map plugin",
+            keyName = "directions",
+            name = "Directions",
+            description =
+                    "The plugin that draws the way to your next stop. If you only have one of them turned on, that one is used",
             position = 5)
-    default boolean shortestPath() {
-        return true;
+    default Directions directions() {
+        return Directions.SHORTEST_PATH;
     }
 
     @ConfigItem(
