@@ -65,6 +65,7 @@ final class Gear {
      *
      * @param otherSlots slots taken by gear and anything else
      * @param available what can be used, as {@link #available} gives it
+     * @param carried what is in the bag already
      */
     static Trip trip(
             Supplies supplies,
@@ -72,6 +73,7 @@ final class Gear {
             boolean basket,
             int pending,
             Map<Integer, Integer> available,
+            Map<Integer, Integer> carried,
             int fletching) {
         boolean premadeOnly = supplies.premade();
         int cost = supplies.decoration.logs;
@@ -87,11 +89,15 @@ final class Gear {
         Map<Integer, Integer> decorations = new LinkedHashMap<>();
         List<Tier.Decoration> most = new ArrayList<>(supplies.tier.decorations);
         most.sort((a, b) -> Integer.compare(count(available, b.id), count(available, a.id)));
-        for (Tier.Decoration decoration : most) {
-            int take = Math.min(room, count(available, decoration.id));
-            if (decoration.level <= fletching && take > 0) {
-                decorations.put(decoration.id, take);
-                room -= take;
+        most.removeIf(decoration -> decoration.level > fletching);
+        // Those in the bag have their slots already, whatever kind the bank has most of.
+        for (Map<Integer, Integer> from : List.of(carried, available)) {
+            for (Tier.Decoration decoration : most) {
+                int take = Math.min(room, count(from, decoration.id) - count(decorations, decoration.id));
+                if (take > 0) {
+                    decorations.merge(decoration.id, take, Integer::sum);
+                    room -= take;
+                }
             }
         }
         int taken = decorations.values().stream().mapToInt(Integer::intValue).sum();
@@ -196,6 +202,35 @@ final class Gear {
             }
         }
         return null;
+    }
+
+    /**
+     * Why this wood was picked and how to change it, in words for the player.
+     *
+     * @param best what the bank and everything carried would give
+     */
+    static String reason(
+            Supplies chosen,
+            Supplies best,
+            int inBasket,
+            String basketName,
+            Map<Integer, Integer> owned,
+            int fletching,
+            Tier only) {
+        if (only != null) {
+            return "You picked " + only.title.toLowerCase() + " in the Logs setting. Set it to Auto to use your best.";
+        }
+        if (best != null && best.tier.ordinal() > chosen.tier.ordinal()) {
+            return (inBasket > 0 ? "Your " + basketName + " still has " + inBasket : "You have some in your bag")
+                    + ", so they get used first. To switch, bank them or set Logs to " + best.tier.title + ".";
+        }
+        for (int i = Tier.values().length - 1; i > chosen.tier.ordinal(); i--) {
+            Tier better = Tier.values()[i];
+            if (fletching >= better.level && count(owned, better.logId) > 0) {
+                return "You have too few " + better.title.toLowerCase() + " supplies for " + HALF_LOOP + " totems.";
+            }
+        }
+        return "The best logs you own and can use.";
     }
 
     /** Why {@link #supplies} found nothing, in words for the player. */
@@ -306,10 +341,10 @@ final class Gear {
     }
 
     /** Whether there is too little room for even one totem. */
-    static boolean cramped(Supplies supplies, int otherSlots, boolean basket, int ready) {
+    static boolean cramped(Supplies supplies, int otherSlots, int ready) {
         int cost = supplies.decoration.logs;
         boolean premade = supplies.premade();
-        int needed = premade ? 5 : basket ? 2 * cost : slots(1, cost, ready);
+        int needed = premade ? 5 : slots(1, cost, ready);
         return SLOTS - otherSlots < needed;
     }
 

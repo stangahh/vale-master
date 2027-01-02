@@ -89,7 +89,7 @@ public class SimulationTest {
         // The knife and any basket take a slot each, along with the clutter.
         Run run = new Run();
         run.clutter = clutter + (basket ? 2 : 1);
-        Gear.Trip trip = Gear.trip(supplies, run.clutter, basket, 0, bank, level);
+        Gear.Trip trip = Gear.trip(supplies, run.clutter, basket, 0, bank, Map.of(), level);
         run.inventory.putAll(trip.decorations);
         int free = 28 - run.used();
         int taken = Math.min(trip.logs, logs);
@@ -127,7 +127,7 @@ public class SimulationTest {
         Site last = null;
         WorldPoint here = BANK;
         for (int move = 0; move < 200; move++) {
-            Planner.Step step = Planner.next(totems, last, here, supplies, run.inventory, level, 0, run.basket);
+            Planner.Step step = Planner.next(totems, last, null, here, supplies, run.inventory, level, 0, run.basket);
             if (step.action == Planner.Action.BANK || step.action == Planner.Action.WAIT) {
                 return;
             }
@@ -158,7 +158,7 @@ public class SimulationTest {
                 case BUILD:
                     assertTrue(scene + " no log to build", Gear.count(run.inventory, log) > 0);
                     run.inventory.merge(log, -1, Integer::sum);
-                    totems.put(step.site, state(5, 0, 0));
+                    totems.put(step.site, state(supplies.tier.ordinal() + 1, 0, 0));
                     break;
                 case CARVE:
                     totems.put(step.site, state(totem.base, 3, totem.decorations));
@@ -223,11 +223,11 @@ public class SimulationTest {
             Gear.Supplies supplies = Gear.supplies(
                     bank, 99, ValeMasterConfig.Method.PREMADE, null, ValeMasterConfig.FletchFor.FEWEST_LOGS);
 
-            Gear.Trip withBasket = Gear.trip(supplies, 3, true, 0, bank, 99);
+            Gear.Trip withBasket = Gear.trip(supplies, 3, true, 0, bank, Map.of(), 99);
             assertEquals(6, withBasket.logs);
             assertEquals(24, withBasket.decorationCount());
 
-            Gear.Trip without = Gear.trip(supplies, 2, false, 0, bank, 99);
+            Gear.Trip without = Gear.trip(supplies, 2, false, 0, bank, Map.of(), 99);
             assertEquals(4, without.logs);
             assertEquals(16, without.decorationCount());
         }
@@ -240,7 +240,7 @@ public class SimulationTest {
         Gear.Supplies supplies =
                 Gear.supplies(bank, 99, ValeMasterConfig.Method.AUTO, null, ValeMasterConfig.FletchFor.FEWEST_LOGS);
 
-        Gear.Trip trip = Gear.trip(supplies, 2, true, 0, bank, 99);
+        Gear.Trip trip = Gear.trip(supplies, 2, true, 0, bank, Map.of(), 99);
 
         assertEquals(15, trip.decorationCount());
         assertEquals(Basket.CAPACITY + 26 - 15, trip.logs);

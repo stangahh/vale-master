@@ -165,6 +165,9 @@ public class ValeMasterPlugin extends Plugin {
     private DialogOverlay dialogOverlay;
 
     @Inject
+    private BankReasonOverlay bankReasonOverlay;
+
+    @Inject
     private ItemHighlightOverlay itemOverlay;
 
     @Inject
@@ -206,10 +209,14 @@ public class ValeMasterPlugin extends Plugin {
     boolean cramped;
     /** Logs the trip calls for, counting those in the basket. */
     private int tripLogs;
+
+    private Map<Integer, Integer> tripDecorations = Map.of();
     /** How many logs the basket is being stocked to. */
     int basketGoal;
     /** Items to bank to make room. */
     final Set<Integer> junk = new LinkedHashSet<>();
+    /** What to drop so that the basket can be emptied, or null. */
+    Tier.Decoration toDrop;
     /** The right-click options the guide wanted as of the last tick. */
     private Map<String, List<String>> wantedNow = Map.of();
     /** What a left click on each item does, as the menu under the mouse has shown. Learned again after a restart. */
@@ -230,6 +237,8 @@ public class ValeMasterPlugin extends Plugin {
     private final Set<String> routeHidden = new LinkedHashSet<>();
     /** Why there are no supplies, when there are none. */
     String shortfall;
+    /** Why this wood was picked, for the player. */
+    String reason;
 
     private boolean bankTagsEnabled;
     boolean inValley;
@@ -243,6 +252,8 @@ public class ValeMasterPlugin extends Plugin {
 
     private final Map<Integer, Integer> bank = new HashMap<>();
     private Site last;
+    /** The site the guide is sending the player to, or null once there. */
+    private Site heading;
     /** Item names by ID; looking one up builds the whole item definition. */
     private final Map<Integer, String> names = new HashMap<>();
     /** The tick ents last visited, or 0 if none has been seen. */
@@ -280,6 +291,7 @@ public class ValeMasterPlugin extends Plugin {
         overlayManager.add(sceneOverlay);
         overlayManager.add(dialogOverlay);
         overlayManager.add(itemOverlay);
+        overlayManager.add(bankReasonOverlay);
         overlayManager.add(panelOverlay);
         overlayManager.add(offeringsOverlay);
         overlayManager.add(mapRouteOverlay);
@@ -298,6 +310,7 @@ public class ValeMasterPlugin extends Plugin {
         overlayManager.remove(sceneOverlay);
         overlayManager.remove(dialogOverlay);
         overlayManager.remove(itemOverlay);
+        overlayManager.remove(bankReasonOverlay);
         overlayManager.remove(panelOverlay);
         overlayManager.remove(offeringsOverlay);
         overlayManager.remove(mapRouteOverlay);
@@ -388,7 +401,7 @@ public class ValeMasterPlugin extends Plugin {
         Tier only = config.logs() == ValeMasterConfig.LogChoice.AUTO
                 ? null
                 : Tier.valueOf(config.logs().name());
-        Gear.Supplies best = Gear.supplies(owned, fletching, config.method(), only, config.fletchFor());
+        Gear.Supplies had = supplies;
         Map<Integer, Integer> withBasket = new HashMap<>(carried);
         for (Tier tier : Tier.values()) {
             if (basket.count(tier.logId) > 0) {
@@ -398,6 +411,7 @@ public class ValeMasterPlugin extends Plugin {
                 withBasket.merge(tier.logId, basket.reachable(tier.logId, carried.keySet()), Integer::sum);
             }
         }
+        Gear.Supplies best = Gear.supplies(owned, fletching, config.method(), only, config.fletchFor());
         Gear.Supplies inHand = Gear.supplies(withBasket, fletching, config.method(), only, config.fletchFor());
         if (inHand == null) {
             Gear.Supplies rest = Gear.leftovers(withBasket, fletching, config.method(), only, config.fletchFor());
@@ -405,6 +419,7 @@ public class ValeMasterPlugin extends Plugin {
                     && Planner.next(
                                             totems,
                                             last,
+                                            heading,
                                             here,
                                             rest,
                                             carried,
@@ -416,6 +431,17 @@ public class ValeMasterPlugin extends Plugin {
             inHand = enough ? rest : null;
         }
         supplies = inHand != null ? inHand : best;
+        String hadReason = reason;
+        reason = supplies == null
+                ? null
+                : Gear.reason(
+                        supplies,
+                        best,
+                        basket.reachable(supplies.tier.logId, carried.keySet()),
+                        Basket.name(carried.keySet()),
+                        owned,
+                        fletching,
+                        only);
         shortfall =
                 supplies == null ? Gear.shortfall(owned, fletching, config.method(), only, config.fletchFor()) : null;
 
@@ -425,25 +451,38 @@ public class ValeMasterPlugin extends Plugin {
         step = Planner.next(
                 totems,
                 last,
+                heading,
                 here,
                 supplies,
                 carried,
                 fletching,
                 room ? config.collectAt() : 0,
                 supplies == null ? 0 : basket.reachable(supplies.tier.logId, carried.keySet()));
+        heading = step.site == null || step.site.location.distanceTo(here) <= Planner.AT_SITE ? null : step.site;
         if (supplies != null && step.site != null) {
             boolean spool = Gear.has(carried, ItemID.BOWSTRING_SPOOL);
             int strings = spool ? client.getVarbitValue(VarbitID.BOWSTRING_SPOOL_CHARGES) : 0;
             step = Planner.string(step, totems.get(step.site), supplies.tier, here, bag(), strings);
         }
         Planner.Action next = step.action;
-        if (before != null && !bankOpen() && Planner.hold(planned, next)) {
+        boolean carved = before != null
+                && before.action == Planner.Action.CARVE
+                && totems.get(before.site).carved() == 3;
+        if (before != null && !carved && !bankOpen() && Planner.hold(planned, next)) {
             step = before;
+            // the held step still speaks of what it was going to use
+            if (supplies == null) {
+                supplies = had;
+                reason = hadReason;
+                shortfall = null;
+            }
         }
         planned = next;
         updateLoadout(owned, carried, fletching);
         guideLoading();
         checkBasketBeforeBanking();
+        makeRoomToEmpty(here);
+        putSparesAway(carried);
         WorldPoint target = target(here);
         routeTrails(here, target);
         if (!config.shortestPath()) {
@@ -508,6 +547,48 @@ public class ValeMasterPlugin extends Plugin {
         if (step.action == Planner.Action.BANK && carriesBasket && !basket.known() && !bankOpen() && freeSlots() > 0) {
             step = new Planner.Step(Planner.Action.EMPTY_BASKET, step.site, 0);
         }
+    }
+
+    /** The game empties nothing into a full bag. Only at a bank can something be put away rather than dropped. */
+    private void makeRoomToEmpty(WorldPoint here) {
+        toDrop = null;
+        if (step.action != Planner.Action.EMPTY_BASKET || staleBasket || freeSlots() > 0) {
+            return;
+        }
+        int[] spare = supplies == null ? new int[0] : Planner.decorationOrder(bag(), supplies.tier);
+        if (spare.length == 0 || nearBank(here)) {
+            step = new Planner.Step(Planner.Action.BANK, step.site, 0);
+            return;
+        }
+        int last = spare[spare.length - 1];
+        toDrop = supplies.tier.decorations.stream()
+                .filter(decoration -> decoration.id == last)
+                .findFirst()
+                .orElse(null);
+    }
+
+    /** With the bank open a log basket empties into it, which is only wanted for another wood. */
+    boolean closeToEmpty() {
+        return step.action == Planner.Action.EMPTY_BASKET && bankOpen() && !staleBasket;
+    }
+
+    /** More than the trip takes of one thing can fill the bag and leave no room for the rest. */
+    private void putSparesAway(Map<Integer, Integer> carried) {
+        if (step.action != Planner.Action.BANK || supplies == null || !bankOpen() || freeSlots() > 0) {
+            return;
+        }
+        supplies.tier.decorations.stream()
+                .map(decoration -> decoration.id)
+                .filter(id -> Gear.count(carried, id) > Gear.count(tripDecorations, id))
+                .forEach(junk::add);
+        int logId = supplies.tier.logId;
+        int inBag = Gear.count(carried, logId);
+        if (inBag > 0
+                && inBag + (carriesBasket ? basket.count(logId) : 0) > tripLogs
+                && !Collections.disjoint(withdraw.keySet(), tripDecorations.keySet())) {
+            junk.add(logId);
+        }
+        cramped |= !junk.isEmpty();
     }
 
     /**
@@ -746,13 +827,12 @@ public class ValeMasterPlugin extends Plugin {
                 Gear.available(bank, carried, basket.count(logId), supplies.tier, config.method());
         // Offerings need somewhere to go once the first pile is picked up.
         int otherSlots = slots.size() + others.size() + (carried.containsKey(ItemID.ENT_TOTEMS_LOOT) ? 0 : 1);
-        cramped =
-                Gear.cramped(supplies, otherSlots, basketOwned, Gear.decorations(available, supplies.tier, fletching));
+        cramped = Gear.cramped(supplies, otherSlots, Gear.decorations(available, supplies.tier, fletching));
         // Offerings are the point of the trip, so they are never something to bank away.
         if (cramped) {
             others.stream().filter(id -> id != ItemID.ENT_TOTEMS_LOOT).forEach(junk::add);
         }
-        Gear.Trip trip = Gear.trip(supplies, otherSlots, basketOwned, pending, available, fletching);
+        Gear.Trip trip = Gear.trip(supplies, otherSlots, basketOwned, pending, available, carried, fletching);
 
         trip.decorations.forEach((id, quantity) -> {
             for (int i = 0; i < quantity; i++) {
@@ -768,6 +848,7 @@ public class ValeMasterPlugin extends Plugin {
             slots.add(logId);
         }
         tripLogs = trip.logs;
+        tripDecorations = trip.decorations;
         int held = Gear.count(carried, logId) + (basketOwned ? basket.count(logId) : 0);
         need(logId, trip.logs - held);
     }
@@ -780,7 +861,10 @@ public class ValeMasterPlugin extends Plugin {
 
     void updateUseItems() {
         useItems.clear();
-        if (step.action == Planner.Action.EMPTY_BASKET || step.action == Planner.Action.FILL_BASKET) {
+        if (toDrop != null) {
+            useItems.add(toDrop.id);
+        } else if (step.action == Planner.Action.EMPTY_BASKET && !closeToEmpty()
+                || step.action == Planner.Action.FILL_BASKET) {
             items(InventoryID.INV).keySet().stream().filter(Basket::isBasket).forEach(useItems::add);
         }
         if (emptySpool && Gear.has(items(InventoryID.INV), ItemID.BOW_STRING)) {
@@ -956,6 +1040,9 @@ public class ValeMasterPlugin extends Plugin {
                         name(id),
                         step.action == Planner.Action.EMPTY_BASKET ? List.of("Empty") : List.of("Fill", "Log basket"));
             }
+        }
+        if (toDrop != null) {
+            wanted.put(name(toDrop.id), List.of("Drop"));
         }
         if (trailCompare.uses("whistle", previous)) {
             useItems.stream()
@@ -1319,6 +1406,7 @@ public class ValeMasterPlugin extends Plugin {
             bank.clear();
             bankSeen = false;
             last = null;
+            heading = null;
             step = null;
             inValley = false;
             forgetVisits();

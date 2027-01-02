@@ -9,6 +9,12 @@ import net.runelite.api.gameval.ItemID;
 final class Planner {
     static final int AT_SITE = 8;
 
+    /** Extra tiles a stop at another totem may add and still count as on the way. */
+    private static final int DETOUR = 4;
+
+    /** The same once heading there, so that walking around something does not change the plan. */
+    private static final int KEEP_DETOUR = 30;
+
     private Planner() {}
 
     enum Action {
@@ -133,6 +139,7 @@ final class Planner {
 
     /**
      * @param last the site most recently worked on, or null at the start of a run
+     * @param heading the site the player was already sent to, or null
      * @param supplies what the carried items can build with, or null
      * @param collectAt offerings worth picking up; 0 never
      * @param basket logs of the supplies' tier in the basket
@@ -140,12 +147,19 @@ final class Planner {
     static Step next(
             Map<Site, TotemState> totems,
             Site last,
+            Site heading,
             WorldPoint player,
             Gear.Supplies supplies,
             Map<Integer, Integer> inventory,
             int fletching,
             int collectAt,
             int basket) {
+        for (TotemState totem : totems.values()) {
+            totem.passed = supplies != null
+                    && totem.carved() == 3
+                    && otherWood(totem, supplies.tier)
+                    && Gear.decorations(inventory, totem.wood(), fletching) == 0;
+        }
         Site here = null;
         for (Site site : Site.values()) {
             if (site.location.distanceTo(player) <= AT_SITE) {
@@ -163,6 +177,19 @@ final class Planner {
             Site site = loop.get(Math.floorMod(from + i, loop.size()));
             if (totems.get(site).pending()) {
                 target = site;
+            }
+        }
+        // One behind in the loop may have fallen since, and a trip from the bank can go right past it.
+        if (here == null && target != null) {
+            WorldPoint end = target.location;
+            int direct = player.distanceTo(end);
+            for (Site site : loop) {
+                if (totems.get(site).pending()
+                        && player.distanceTo(site.location) + site.location.distanceTo(end)
+                                <= direct + (site == heading ? KEEP_DETOUR : DETOUR)
+                        && player.distanceTo(site.location) < player.distanceTo(target.location)) {
+                    target = site;
+                }
             }
         }
         boolean waiting = target == null;
@@ -187,15 +214,21 @@ final class Planner {
         if (supplies == null) {
             return new Step(Action.BANK, target, 0);
         }
-        int buildLog = totem.built() ? 0 : 1;
-        int needed = 4 - totem.decorations;
+        // Another wood takes nothing from the load, which then has to do for the totem after it.
+        boolean other = otherWood(totem, supplies.tier);
+        int buildLog = totem.built() && !other ? 0 : 1;
+        int needed = other ? 4 : 4 - totem.decorations;
         int carried = Gear.decorations(inventory, supplies.tier, fletching);
         int toFletch = supplies.method == ValeMasterConfig.Method.FLETCH ? Math.max(0, needed - carried) : 0;
         int logs = Gear.count(inventory, supplies.tier.logId);
         int cost = supplies.decoration.logs;
-        if (logs + basket < buildLog + cost * toFletch
-                || supplies.method == ValeMasterConfig.Method.PREMADE && carried < needed) {
+        if (!(other && target == here)
+                && (logs + basket < buildLog + cost * toFletch
+                        || supplies.method == ValeMasterConfig.Method.PREMADE && carried < needed)) {
             return new Step(Action.BANK, target, 0);
+        }
+        if (other) {
+            return new Step(totem.carved() < 3 ? Action.CARVE : Action.DECORATE, target, 0);
         }
         // Logs in the basket can be neither built with nor fletched, so they come out on the way there.
         if (logs < buildLog + cost * toFletch) {
@@ -244,6 +277,7 @@ final class Planner {
     static Step string(Step step, TotemState totem, Tier tier, WorldPoint player, int[] bag, int strings) {
         if (step.toFletch > 0
                 || step.site == null
+                || totem.pending() && otherWood(totem, tier)
                 || step.action == Action.BANK
                 || step.action == Action.EMPTY_BASKET
                 || step.action == Action.COLLECT) {
@@ -278,6 +312,10 @@ final class Planner {
             return Action.FILL_BASKET;
         }
         return freeSlots > 0 && bankLogs > 0 ? Action.WITHDRAW_LOGS : null;
+    }
+
+    private static boolean otherWood(TotemState totem, Tier tier) {
+        return totem.wood() != null && totem.wood() != tier;
     }
 
     static boolean collectable(TotemState totem, int collectAt) {

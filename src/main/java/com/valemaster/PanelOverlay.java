@@ -98,7 +98,7 @@ class PanelOverlay extends OverlayPanel {
         String totem = step.site == null ? "" : " totem " + (step.site.ordinal() + 1);
         int flowers = plugin.trailRoute.shown().size();
         // With the map's route going past them, flowers are only outlined.
-        if (flowers > 0 && !plugin.mapRoutes) {
+        if (flowers > 0 && !plugin.mapRoutes && plugin.toDrop == null) {
             return "Step on flower " + (3 - flowers);
         }
         if (plugin.cue != Planner.Cue.NONE) {
@@ -113,7 +113,10 @@ class PanelOverlay extends OverlayPanel {
             case FILL_BASKET:
                 return plugin.bankOpen() ? "Close the bank" : "Fill your basket";
             case EMPTY_BASKET:
-                return "Empty your basket";
+                if (plugin.closeToEmpty()) {
+                    return "Close the bank";
+                }
+                return plugin.toDrop == null ? "Empty your basket" : "Drop 1 " + plugin.toDrop.name;
             case BUILD:
                 return "Build" + totem;
             case CARVE:
@@ -189,6 +192,12 @@ class PanelOverlay extends OverlayPanel {
                         .anyMatch(id -> Basket.isBasket(id) && plugin.leftClickWorks("bag:", id));
                 return oneClick ? "Click your basket" : "Right-click it, pick Fill";
             case EMPTY_BASKET:
+                if (plugin.closeToEmpty()) {
+                    return "Then Empty your basket";
+                }
+                if (plugin.toDrop != null) {
+                    return "Your bag is too full to empty the basket";
+                }
                 return plugin.staleBasket ? "It holds another wood" : "You need the logs in your bag";
             case BUILD:
                 return "Click the totem" + fletchable;
