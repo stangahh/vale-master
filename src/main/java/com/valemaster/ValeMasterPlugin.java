@@ -165,6 +165,9 @@ public class ValeMasterPlugin extends Plugin {
     private DialogOverlay dialogOverlay;
 
     @Inject
+    private BankReasonOverlay bankReasonOverlay;
+
+    @Inject
     private ItemHighlightOverlay itemOverlay;
 
     @Inject
@@ -234,6 +237,8 @@ public class ValeMasterPlugin extends Plugin {
     private final Set<String> routeHidden = new LinkedHashSet<>();
     /** Why there are no supplies, when there are none. */
     String shortfall;
+    /** Why this wood was picked, for the player. */
+    String reason;
 
     private boolean bankTagsEnabled;
     boolean inValley;
@@ -247,6 +252,8 @@ public class ValeMasterPlugin extends Plugin {
 
     private final Map<Integer, Integer> bank = new HashMap<>();
     private Site last;
+    /** The site the guide is sending the player to, or null once there. */
+    private Site heading;
     /** Item names by ID; looking one up builds the whole item definition. */
     private final Map<Integer, String> names = new HashMap<>();
     /** The tick ents last visited, or 0 if none has been seen. */
@@ -284,6 +291,7 @@ public class ValeMasterPlugin extends Plugin {
         overlayManager.add(sceneOverlay);
         overlayManager.add(dialogOverlay);
         overlayManager.add(itemOverlay);
+        overlayManager.add(bankReasonOverlay);
         overlayManager.add(panelOverlay);
         overlayManager.add(offeringsOverlay);
         overlayManager.add(mapRouteOverlay);
@@ -302,6 +310,7 @@ public class ValeMasterPlugin extends Plugin {
         overlayManager.remove(sceneOverlay);
         overlayManager.remove(dialogOverlay);
         overlayManager.remove(itemOverlay);
+        overlayManager.remove(bankReasonOverlay);
         overlayManager.remove(panelOverlay);
         overlayManager.remove(offeringsOverlay);
         overlayManager.remove(mapRouteOverlay);
@@ -410,6 +419,7 @@ public class ValeMasterPlugin extends Plugin {
                     && Planner.next(
                                             totems,
                                             last,
+                                            heading,
                                             here,
                                             rest,
                                             carried,
@@ -421,6 +431,17 @@ public class ValeMasterPlugin extends Plugin {
             inHand = enough ? rest : null;
         }
         supplies = inHand != null ? inHand : best;
+        String hadReason = reason;
+        reason = supplies == null
+                ? null
+                : Gear.reason(
+                        supplies,
+                        best,
+                        basket.reachable(supplies.tier.logId, carried.keySet()),
+                        Basket.name(carried.keySet()),
+                        owned,
+                        fletching,
+                        only);
         shortfall =
                 supplies == null ? Gear.shortfall(owned, fletching, config.method(), only, config.fletchFor()) : null;
 
@@ -430,12 +451,14 @@ public class ValeMasterPlugin extends Plugin {
         step = Planner.next(
                 totems,
                 last,
+                heading,
                 here,
                 supplies,
                 carried,
                 fletching,
                 room ? config.collectAt() : 0,
                 supplies == null ? 0 : basket.reachable(supplies.tier.logId, carried.keySet()));
+        heading = step.site == null || step.site.location.distanceTo(here) <= Planner.AT_SITE ? null : step.site;
         if (supplies != null && step.site != null) {
             boolean spool = Gear.has(carried, ItemID.BOWSTRING_SPOOL);
             int strings = spool ? client.getVarbitValue(VarbitID.BOWSTRING_SPOOL_CHARGES) : 0;
@@ -450,6 +473,7 @@ public class ValeMasterPlugin extends Plugin {
             // the held step still speaks of what it was going to use
             if (supplies == null) {
                 supplies = had;
+                reason = hadReason;
                 shortfall = null;
             }
         }
@@ -1382,6 +1406,7 @@ public class ValeMasterPlugin extends Plugin {
             bank.clear();
             bankSeen = false;
             last = null;
+            heading = null;
             step = null;
             inValley = false;
             forgetVisits();

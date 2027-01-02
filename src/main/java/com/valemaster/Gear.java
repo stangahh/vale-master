@@ -204,6 +204,35 @@ final class Gear {
         return null;
     }
 
+    /**
+     * Why this wood was picked and how to change it, in words for the player.
+     *
+     * @param best what the bank and everything carried would give
+     */
+    static String reason(
+            Supplies chosen,
+            Supplies best,
+            int inBasket,
+            String basketName,
+            Map<Integer, Integer> owned,
+            int fletching,
+            Tier only) {
+        if (only != null) {
+            return "You picked " + only.title.toLowerCase() + " in the Logs setting. Set it to Auto to use your best.";
+        }
+        if (best != null && best.tier.ordinal() > chosen.tier.ordinal()) {
+            return (inBasket > 0 ? "Your " + basketName + " still has " + inBasket : "You have some in your bag")
+                    + ", so they get used first. To switch, bank them or set Logs to " + best.tier.title + ".";
+        }
+        for (int i = Tier.values().length - 1; i > chosen.tier.ordinal(); i--) {
+            Tier better = Tier.values()[i];
+            if (fletching >= better.level && count(owned, better.logId) > 0) {
+                return "You have too few " + better.title.toLowerCase() + " supplies for " + HALF_LOOP + " totems.";
+            }
+        }
+        return "The best logs you own and can use.";
+    }
+
     /** Why {@link #supplies} found nothing, in words for the player. */
     static String shortfall(
             Map<Integer, Integer> items,

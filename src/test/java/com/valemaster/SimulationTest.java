@@ -127,7 +127,7 @@ public class SimulationTest {
         Site last = null;
         WorldPoint here = BANK;
         for (int move = 0; move < 200; move++) {
-            Planner.Step step = Planner.next(totems, last, here, supplies, run.inventory, level, 0, run.basket);
+            Planner.Step step = Planner.next(totems, last, null, here, supplies, run.inventory, level, 0, run.basket);
             if (step.action == Planner.Action.BANK || step.action == Planner.Action.WAIT) {
                 return;
             }

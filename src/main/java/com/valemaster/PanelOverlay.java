@@ -98,7 +98,7 @@ class PanelOverlay extends OverlayPanel {
         String totem = step.site == null ? "" : " totem " + (step.site.ordinal() + 1);
         int flowers = plugin.trailRoute.shown().size();
         // With the map's route going past them, flowers are only outlined.
-        if (flowers > 0 && !plugin.mapRoutes) {
+        if (flowers > 0 && !plugin.mapRoutes && plugin.toDrop == null) {
             return "Step on flower " + (3 - flowers);
         }
         if (plugin.cue != Planner.Cue.NONE) {

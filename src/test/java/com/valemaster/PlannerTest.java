@@ -21,6 +21,7 @@ public class PlannerTest {
 
     private final Map<Site, TotemState> totems = new EnumMap<>(Site.class);
     private int basket;
+    private Site heading;
 
     public PlannerTest() {
         for (Site site : Site.values()) {
@@ -39,7 +40,7 @@ public class PlannerTest {
     private Planner.Step next(Site last, WorldPoint player, Map<Integer, Integer> inventory, int collectAt) {
         Gear.Supplies supplies = Gear.supplies(
                 inventory, 99, ValeMasterConfig.Method.AUTO, null, ValeMasterConfig.FletchFor.FEWEST_LOGS);
-        return Planner.next(totems, last, player, supplies, inventory, 99, collectAt, basket);
+        return Planner.next(totems, last, heading, player, supplies, inventory, 99, collectAt, basket);
     }
 
     @Test
@@ -55,6 +56,26 @@ public class PlannerTest {
         totems.put(Site.SEVEN, finished(0));
 
         assertEquals(Site.SIX, next(Site.SEVEN, BANK, CARRIED, 0).site);
+    }
+
+    @Test
+    public void stopsAtAFallenTotemOnTheWayFromTheBank() {
+        assertEquals(Site.SEVEN, next(Site.SEVEN, BANK, CARRIED, 0).site);
+        assertEquals(Site.SEVEN, next(Site.SEVEN, new WorldPoint(1435, 3346, 0), CARRIED, 0).site);
+    }
+
+    @Test
+    public void keepsToTheStopWhenWalkingAroundSomething() {
+        WorldPoint aside = new WorldPoint(1447, 3322, 0);
+        assertEquals(Site.SIX, next(Site.SEVEN, aside, CARRIED, 0).site);
+
+        heading = Site.SEVEN;
+        assertEquals(Site.SEVEN, next(Site.SEVEN, aside, CARRIED, 0).site);
+    }
+
+    @Test
+    public void doesNotTurnBackForAFallenTotem() {
+        assertEquals(Site.FIVE, next(Site.SIX, new WorldPoint(1460, 3322, 0), CARRIED, 0).site);
     }
 
     @Test
@@ -164,10 +185,11 @@ public class PlannerTest {
         Gear.Supplies supplies =
                 Gear.supplies(logs, 99, ValeMasterConfig.Method.FLETCH, null, ValeMasterConfig.FletchFor.FEWEST_LOGS);
 
-        assertEquals(Planner.Action.BUILD, Planner.next(totems, null, BANK, supplies, logs, 99, 0, basket).action);
+        assertEquals(
+                Planner.Action.BUILD, Planner.next(totems, null, null, BANK, supplies, logs, 99, 0, basket).action);
         assertEquals(
                 Planner.Action.EMPTY_BASKET,
-                Planner.next(totems, null, BANK, supplies, Map.of(), 99, 0, basket).action);
+                Planner.next(totems, null, null, BANK, supplies, Map.of(), 99, 0, basket).action);
     }
 
     @Test
@@ -180,12 +202,14 @@ public class PlannerTest {
 
         int without = left.reachable(logs, Set.of(ItemID.SKILLCAPE_MAX));
         assertEquals(0, without);
-        assertEquals(Planner.Action.BANK, Planner.next(totems, null, BANK, redwood, Map.of(), 99, 0, without).action);
+        assertEquals(
+                Planner.Action.BANK, Planner.next(totems, null, null, BANK, redwood, Map.of(), 99, 0, without).action);
 
         int with = left.reachable(logs, Set.of(ItemID.FORESTRY_BASKET_CLOSED));
         assertEquals(28, with);
         assertEquals(
-                Planner.Action.EMPTY_BASKET, Planner.next(totems, null, BANK, redwood, Map.of(), 99, 0, with).action);
+                Planner.Action.EMPTY_BASKET,
+                Planner.next(totems, null, null, BANK, redwood, Map.of(), 99, 0, with).action);
     }
 
     @Test
@@ -523,7 +547,7 @@ public class PlannerTest {
         Gear.Supplies magic =
                 Gear.supplies(CARRIED, 99, ValeMasterConfig.Method.AUTO, null, ValeMasterConfig.FletchFor.FEWEST_LOGS);
 
-        assertEquals(Planner.Action.BANK, Planner.next(totems, null, BANK, magic, Map.of(), 99, 0, 0).action);
+        assertEquals(Planner.Action.BANK, Planner.next(totems, null, null, BANK, magic, Map.of(), 99, 0, 0).action);
     }
 
     @Test
@@ -536,6 +560,7 @@ public class PlannerTest {
                 Planner.Action.DECORATE,
                 Planner.next(
                                 totems,
+                                null,
                                 null,
                                 Site.SEVEN.location,
                                 Gear.leftovers(
@@ -632,12 +657,12 @@ public class PlannerTest {
                 Tier.REDWOOD.toFletch(99, ValeMasterConfig.FletchFor.FEWEST_LOGS));
         Map<Integer, Integer> few = Map.of(ItemID.REDWOOD_LOGS, 10);
 
-        Planner.Step thin = Planner.next(totems, null, Site.SEVEN.location, redwood, few, 99, 0, 0);
+        Planner.Step thin = Planner.next(totems, null, null, Site.SEVEN.location, redwood, few, 99, 0, 0);
         assertTrue(thin.action != Planner.Action.BANK && thin.topUp);
-        assertTrue(!Planner.next(totems, null, Site.SEVEN.location, redwood, few, 99, 0, 28).topUp);
+        assertTrue(!Planner.next(totems, null, null, Site.SEVEN.location, redwood, few, 99, 0, 28).topUp);
         assertEquals(
                 Planner.Action.BANK,
-                Planner.next(totems, null, Site.SEVEN.location, redwood, Map.of(), 99, 0, 0).action);
+                Planner.next(totems, null, null, Site.SEVEN.location, redwood, Map.of(), 99, 0, 0).action);
     }
 
     @Test
@@ -685,7 +710,8 @@ public class PlannerTest {
                 Tier.REDWOOD.toFletch(99, ValeMasterConfig.FletchFor.FEWEST_LOGS));
         Map<Integer, Integer> noLogs = Map.of();
 
-        assertEquals(Planner.Action.EMPTY_BASKET, Planner.next(totems, null, BANK, redwood, noLogs, 99, 0, 28).action);
+        assertEquals(
+                Planner.Action.EMPTY_BASKET, Planner.next(totems, null, null, BANK, redwood, noLogs, 99, 0, 28).action);
     }
 
     @Test
@@ -714,13 +740,16 @@ public class PlannerTest {
         int bow = redwood.decoration.id;
 
         // Fourteen logs' worth covers two totems, so eight decorations: four made and four more.
-        Planner.Step step = Planner.next(totems, null, BANK, redwood, Map.of(ItemID.REDWOOD_LOGS, 8, bow, 4), 99, 0, 2);
+        Planner.Step step =
+                Planner.next(totems, null, null, BANK, redwood, Map.of(ItemID.REDWOOD_LOGS, 8, bow, 4), 99, 0, 2);
         assertEquals(0, step.toFletch);
         assertEquals(4, step.spare);
 
         // Only enough for one totem.
         assertEquals(
-                0, Planner.next(totems, null, BANK, redwood, Map.of(ItemID.REDWOOD_LOGS, 3, bow, 4), 99, 0, 0).spare);
+                0,
+                Planner.next(totems, null, null, BANK, redwood, Map.of(ItemID.REDWOOD_LOGS, 3, bow, 4), 99, 0, 0)
+                        .spare);
     }
 
     @Test

@@ -433,6 +433,7 @@ public class PluginTest {
         tick();
 
         assertEquals(Planner.Action.EMPTY_BASKET, plugin.step.action);
+        plugin.trailRoute.shown().add(Site.SEVEN.location);
         assertEquals("Drop 1 Redwood hiking staff", panel.headline(plugin.step));
         assertEquals("Your bag is too full to empty the basket", panel.detail(plugin.step));
         assertEquals(java.util.Set.of(ItemID.REDWOOD_HIKING_STAFF), plugin.useItems);
@@ -501,6 +502,51 @@ public class PluginTest {
         tick();
 
         assertEquals(Tier.YEW, plugin.supplies.tier);
+    }
+
+    @Test
+    public void theReasonForTheWoodFollowsWhatIsOwned() {
+        inventory(ItemID.FORESTRY_BASKET_OPEN, 1, ItemID.KNIFE, 1);
+        basketHolds("28 x Oak logs");
+        bank(ItemID.REDWOOD_LOGS, 729, ItemID.OAK_LOGS, 2488);
+        tick();
+        assertEquals(
+                "Your forestry basket still has 28, so they get used first. To switch, bank them or set Logs to Redwood.",
+                plugin.reason);
+
+        inventory(ItemID.LOG_BASKET_OPEN, 1, ItemID.KNIFE, 1);
+        tick();
+        assertEquals(
+                "Your log basket still has 28, so they get used first. To switch, bank them or set Logs to Redwood.",
+                plugin.reason);
+
+        basketHolds("0 x Oak logs");
+        tick();
+        assertEquals("The best logs you own and can use.", plugin.reason);
+
+        bank(ItemID.REDWOOD_LOGS, 3, ItemID.OAK_LOGS, 2488);
+        tick();
+        assertEquals("You have too few redwood supplies for 4 totems.", plugin.reason);
+
+        when(config.logs()).thenReturn(ValeMasterConfig.LogChoice.OAK);
+        tick();
+        assertEquals("You picked oak in the Logs setting. Set it to Auto to use your best.", plugin.reason);
+    }
+
+    /** The heading and every line have to fit in the two rows under the gear. */
+    @Test
+    public void everyReasonFitsUnderTheGear() {
+        java.awt.Graphics2D graphics =
+                new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB).createGraphics();
+        java.awt.FontMetrics small =
+                graphics.getFontMetrics(net.runelite.client.ui.FontManager.getRunescapeSmallFont());
+        int heading = graphics.getFontMetrics(net.runelite.client.ui.FontManager.getRunescapeFont())
+                .getAscent();
+        String longest =
+                "Your forestry basket still has 28, so they get used first. To switch, bank them or set Logs to Redwood.";
+        int lines = BankReasonOverlay.wrap(longest, small, BankReasonOverlay.SPACE.width)
+                .size();
+        assertTrue(lines + " lines", heading + lines * small.getHeight() <= BankReasonOverlay.SPACE.height);
     }
 
     @Test

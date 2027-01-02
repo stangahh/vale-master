@@ -9,6 +9,12 @@ import net.runelite.api.gameval.ItemID;
 final class Planner {
     static final int AT_SITE = 8;
 
+    /** Extra tiles a stop at another totem may add and still count as on the way. */
+    private static final int DETOUR = 4;
+
+    /** The same once heading there, so that walking around something does not change the plan. */
+    private static final int KEEP_DETOUR = 30;
+
     private Planner() {}
 
     enum Action {
@@ -133,6 +139,7 @@ final class Planner {
 
     /**
      * @param last the site most recently worked on, or null at the start of a run
+     * @param heading the site the player was already sent to, or null
      * @param supplies what the carried items can build with, or null
      * @param collectAt offerings worth picking up; 0 never
      * @param basket logs of the supplies' tier in the basket
@@ -140,6 +147,7 @@ final class Planner {
     static Step next(
             Map<Site, TotemState> totems,
             Site last,
+            Site heading,
             WorldPoint player,
             Gear.Supplies supplies,
             Map<Integer, Integer> inventory,
@@ -169,6 +177,19 @@ final class Planner {
             Site site = loop.get(Math.floorMod(from + i, loop.size()));
             if (totems.get(site).pending()) {
                 target = site;
+            }
+        }
+        // One behind in the loop may have fallen since, and a trip from the bank can go right past it.
+        if (here == null && target != null) {
+            WorldPoint end = target.location;
+            int direct = player.distanceTo(end);
+            for (Site site : loop) {
+                if (totems.get(site).pending()
+                        && player.distanceTo(site.location) + site.location.distanceTo(end)
+                                <= direct + (site == heading ? KEEP_DETOUR : DETOUR)
+                        && player.distanceTo(site.location) < player.distanceTo(target.location)) {
+                    target = site;
+                }
             }
         }
         boolean waiting = target == null;

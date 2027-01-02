@@ -70,6 +70,13 @@ final class Basket {
                 || itemId == ItemID.FORESTRY_BASKET_OPEN;
     }
 
+    /** What the game calls the carried basket, in lowercase. */
+    static String name(Set<Integer> carried) {
+        return carried.contains(ItemID.FORESTRY_BASKET_CLOSED) || carried.contains(ItemID.FORESTRY_BASKET_OPEN)
+                ? "forestry basket"
+                : "log basket";
+    }
+
     /** Logs that can be had from the basket where the player stands: none unless it is being carried. */
     int reachable(int logId, Set<Integer> carried) {
         return carried.stream().anyMatch(Basket::isBasket) ? count(logId) : 0;
