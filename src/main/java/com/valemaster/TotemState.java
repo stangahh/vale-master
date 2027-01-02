@@ -22,6 +22,8 @@ final class TotemState {
     final int offerings;
     /** Ent visits the totem has left before it falls. */
     final int durability;
+    /** Carved from another wood with nothing carried that fits it, so it is left to fall. Set by the planner. */
+    boolean passed;
 
     TotemState(int base, int[] sections, int decorations, int[] spirits, int offerings, int durability) {
         this.base = base;
@@ -47,6 +49,11 @@ final class TotemState {
         return base > 0;
     }
 
+    /** The wood it is built from, which is the only one it takes decorations of, or null. */
+    Tier wood() {
+        return base > 0 && base <= Tier.values().length ? Tier.values()[base - 1] : null;
+    }
+
     int carved() {
         return (int) Arrays.stream(sections).filter(s -> s > CARVED_OFFSET).count();
     }
@@ -66,7 +73,7 @@ final class TotemState {
     }
 
     boolean pending() {
-        return !built() || carved() < 3 || decorations < 4;
+        return !built() || carved() < 3 || decorations < 4 && !passed;
     }
 
     @Override

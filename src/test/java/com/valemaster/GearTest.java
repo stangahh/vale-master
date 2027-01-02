@@ -25,7 +25,7 @@ public class GearTest {
     public void readyShieldsAreNotCountedAsStillToFletch() {
         Map<Integer, Integer> bank = Map.of(ItemID.MAPLE_LOGS, 500, ItemID.MAPLE_SHIELD, 500);
 
-        Gear.Trip trip = Gear.trip(supplies(bank, AUTO, SHIELDS), 2, false, 0, bank, 99);
+        Gear.Trip trip = Gear.trip(supplies(bank, AUTO, SHIELDS), 2, false, 0, bank, Map.of(), 99);
 
         assertEquals(4, trip.logs);
         assertEquals(16, trip.decorationCount());
@@ -37,12 +37,24 @@ public class GearTest {
         Map<Integer, Integer> carried = Map.of(ItemID.UNSTRUNG_MAPLE_LONGBOW, 16);
 
         Map<Integer, Integer> available = Gear.available(bank, carried, 3, Tier.MAPLE, FLETCH);
-        Gear.Trip trip = Gear.trip(supplies(bank, FLETCH, LONGBOWS), 2, false, 0, available, 99);
+        Gear.Trip trip = Gear.trip(supplies(bank, FLETCH, LONGBOWS), 2, false, 0, available, Map.of(), 99);
 
         assertEquals(503, Gear.count(available, ItemID.MAPLE_LOGS));
         assertEquals(0, Gear.count(available, ItemID.MAPLE_SHIELD));
         assertEquals(16, trip.decorationCount());
         assertEquals(4, trip.logs);
+    }
+
+    @Test
+    public void decorationsInTheBagCountWhateverTheBankHasMostOf() {
+        Map<Integer, Integer> bank = Map.of(ItemID.YEW_LOGS, 74, ItemID.YEW_SHIELD, 354);
+        Map<Integer, Integer> carried = Map.of(ItemID.UNSTRUNG_YEW_LONGBOW, 17);
+        Map<Integer, Integer> available = Gear.available(bank, carried, 24, Tier.YEW, AUTO);
+
+        Gear.Trip trip = Gear.trip(supplies(bank, AUTO, LONGBOWS), 5, true, 8, available, carried, 99);
+
+        assertEquals(17, Gear.count(trip.decorations, ItemID.UNSTRUNG_YEW_LONGBOW));
+        assertEquals(5, Gear.count(trip.decorations, ItemID.YEW_SHIELD));
     }
 
     @Test
@@ -88,11 +100,13 @@ public class GearTest {
     public void aFullInventoryIsNoticed() {
         Gear.Supplies longbows = supplies(Map.of(ItemID.MAPLE_LOGS, 500), AUTO, LONGBOWS);
 
-        assertTrue(Gear.cramped(longbows, 27, false, 0));
-        assertFalse(Gear.cramped(longbows, 23, false, 0));
+        assertTrue(Gear.cramped(longbows, 27, 0));
+        assertFalse(Gear.cramped(longbows, 23, 0));
         // Decorations already made need no logs, only their slots.
-        assertFalse(Gear.cramped(longbows, 23, false, 4));
-        assertFalse(Gear.cramped(longbows, 26, true, 0));
+        assertFalse(Gear.cramped(longbows, 23, 4));
+        // a basket carries more, but a totem's logs still have to be in the bag together
+        assertTrue(Gear.cramped(longbows, 26, 0));
+        assertFalse(Gear.cramped(longbows, 23, 0));
     }
 
     @Test

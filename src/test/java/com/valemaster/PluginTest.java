@@ -415,6 +415,132 @@ public class PluginTest {
         assertFalse(plugin.useItems.contains(ItemID.BOW_STRING));
     }
 
+    /** The basket, a knife and this many staves. */
+    private void staves(int count) {
+        int[] items = new int[2 * (2 + count)];
+        for (int i = 0; i < 2 + count; i++) {
+            items[2 * i] = i == 0 ? ItemID.LOG_BASKET_CLOSED : i == 1 ? ItemID.KNIFE : ItemID.REDWOOD_HIKING_STAFF;
+            items[2 * i + 1] = 1;
+        }
+        inventory(items);
+    }
+
+    @Test
+    public void aFullBagDropsADecorationToEmptyTheBasket() {
+        staves(26);
+        basketHolds("18 x Redwood logs");
+        standAt(Site.SEVEN.location);
+        tick();
+
+        assertEquals(Planner.Action.EMPTY_BASKET, plugin.step.action);
+        assertEquals("Drop 1 Redwood hiking staff", panel.headline(plugin.step));
+        assertEquals("Your bag is too full to empty the basket", panel.detail(plugin.step));
+        assertEquals(java.util.Set.of(ItemID.REDWOOD_HIKING_STAFF), plugin.useItems);
+        assertEquals(List.of("Drop"), plugin.wantedOptions().get("Item " + ItemID.REDWOOD_HIKING_STAFF));
+
+        staves(25);
+        tick();
+
+        assertEquals("Empty your basket", panel.headline(plugin.step));
+        assertTrue(plugin.useItems.contains(ItemID.LOG_BASKET_CLOSED));
+    }
+
+    @Test
+    public void aFullBagAtTheBankPutsSpareDecorationsAway() {
+        staves(26);
+        basketHolds("18 x Redwood logs");
+        bank(ItemID.REDWOOD_LOGS, 500);
+        tick();
+
+        assertNull(plugin.toDrop);
+        assertEquals(Planner.Action.BANK, plugin.step.action);
+        assertTrue(plugin.junk.contains(ItemID.REDWOOD_HIKING_STAFF));
+        assertEquals("Bank other items to make room", panel.warning(plugin.step));
+    }
+
+    @Test
+    public void spareLogsMakeWayForPremadeDecorations() {
+        when(config.method()).thenReturn(ValeMasterConfig.Method.PREMADE);
+        int[] items = new int[56];
+        for (int i = 0; i < 28; i++) {
+            items[2 * i] = i == 0 ? ItemID.LOG_BASKET_CLOSED : i == 1 ? ItemID.KNIFE : ItemID.YEW_LOGS;
+            items[2 * i + 1] = 1;
+        }
+        inventory(items);
+        basketHolds("28 x Yew logs");
+        bank(ItemID.YEW_LOGS, 900, ItemID.UNSTRUNG_YEW_LONGBOW, 300);
+        tick();
+
+        assertEquals(Planner.Action.BANK, plugin.step.action);
+        assertTrue(plugin.junk.contains(ItemID.YEW_LOGS));
+        assertEquals("Bank other items to make room", panel.warning(plugin.step));
+    }
+
+    @Test
+    public void theBankIsClosedBeforeEmptyingTheBasketIntoTheBag() {
+        inventory(ItemID.LOG_BASKET_CLOSED, 1, ItemID.KNIFE, 1, ItemID.OAK_LOGS, 1);
+        basketHolds("28 x Oak logs");
+        bank(ItemID.BONES, 1);
+        tick();
+
+        assertEquals(Planner.Action.EMPTY_BASKET, plugin.step.action);
+        assertEquals("Close the bank", panel.headline(plugin.step));
+        assertEquals("Then Empty your basket", panel.detail(plugin.step));
+        assertTrue(plugin.useItems.isEmpty());
+
+        when(client.getWidget(InterfaceID.Bankmain.UNIVERSE)).thenReturn(null);
+        tick();
+        assertEquals("Empty your basket", panel.headline(plugin.step));
+    }
+
+    @Test
+    public void theLastLogsInTheBasketStillDecideTheWood() {
+        inventory(ItemID.LOG_BASKET_CLOSED, 1, ItemID.KNIFE, 1);
+        basketHolds("6 x Yew logs");
+        bank(ItemID.UNSTRUNG_YEW_LONGBOW, 300, ItemID.OAK_LOGS, 23);
+        tick();
+
+        assertEquals(Tier.YEW, plugin.supplies.tier);
+    }
+
+    @Test
+    public void carvingAnotherWoodIsNotAskedForOnceDone() {
+        inventory(ItemID.KNIFE, 1, ItemID.REDWOOD_LOGS, 1);
+        standAt(Site.SEVEN.location);
+        int varbit = Site.SEVEN.varbit;
+        when(client.getVarbitValue(varbit)).thenReturn(3);
+        when(client.getVarbitValue(varbit + 7)).thenReturn(1);
+        when(client.getVarbitValue(varbit + 3)).thenReturn(11);
+        when(client.getVarbitValue(varbit + 4)).thenReturn(12);
+        tick();
+        assertEquals("Pick Buffalo", panel.detail(plugin.step));
+
+        when(client.getVarbitValue(varbit + 5)).thenReturn(10);
+        tick();
+        assertEquals(Planner.Action.BANK, plugin.step.action);
+    }
+
+    @Test
+    public void runningOutOfSuppliesKeepsThePanelUp() {
+        inventory(ItemID.KNIFE, 1, ItemID.REDWOOD_LOGS, 9);
+        standAt(Site.SEVEN.location);
+        when(client.getVarbitValue(Site.SEVEN.varbit)).thenReturn(6);
+        for (int section = 3; section <= 5; section++) {
+            when(client.getVarbitValue(Site.SEVEN.varbit + section)).thenReturn(10);
+        }
+        tick();
+        assertEquals(Planner.Action.FLETCH, plugin.step.action);
+
+        inventory(ItemID.KNIFE, 1);
+        tick();
+        assertEquals(Planner.Action.FLETCH, plugin.step.action);
+        assertEquals("Make 4 Redwood shields", panel.detail(plugin.step));
+
+        tick();
+        assertEquals(Planner.Action.BANK, plugin.step.action);
+        assertNull(plugin.supplies);
+    }
+
     @Test
     public void anotherWoodInTheBasketIsEmptiedIntoTheBankFirst() {
         inventory(ItemID.LOG_BASKET_CLOSED, 1, ItemID.KNIFE, 1);

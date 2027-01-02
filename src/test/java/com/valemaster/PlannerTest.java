@@ -493,6 +493,40 @@ public class PlannerTest {
     }
 
     @Test
+    public void aTotemOfAnotherWoodIsCarvedThenLeftToFall() {
+        // maple, with only magic carried
+        totems.put(Site.SEVEN, totem(3, new int[3], 0, 0));
+        assertEquals(Planner.Action.CARVE, next(null, Site.SEVEN.location, CARRIED, 0).action);
+
+        totems.put(Site.SEVEN, totem(3, new int[] {11, 12, 14}, 0, 0));
+        Planner.Step step = next(Site.SEVEN, Site.SEVEN.location, CARRIED, 0);
+        assertEquals(Planner.Action.BUILD, step.action);
+        assertEquals(Site.SIX, step.site);
+    }
+
+    @Test
+    public void aTotemOfAnotherWoodTakesWhatFitsItFromTheBag() {
+        totems.put(Site.SEVEN, totem(3, new int[] {11, 12, 14}, 2, 0));
+        Map<Integer, Integer> carried = new java.util.HashMap<>(CARRIED);
+        carried.put(ItemID.MAPLE_SHIELD, 2);
+
+        Planner.Step step = next(null, Site.SEVEN.location, carried, 0);
+
+        assertEquals(Planner.Action.DECORATE, step.action);
+        assertEquals(Site.SEVEN, step.site);
+        assertEquals(0, step.making());
+    }
+
+    @Test
+    public void nobodySetsOutShortOfSuppliesToCarveAnotherWood() {
+        totems.put(Site.SEVEN, totem(3, new int[3], 0, 0));
+        Gear.Supplies magic =
+                Gear.supplies(CARRIED, 99, ValeMasterConfig.Method.AUTO, null, ValeMasterConfig.FletchFor.FEWEST_LOGS);
+
+        assertEquals(Planner.Action.BANK, Planner.next(totems, null, BANK, magic, Map.of(), 99, 0, 0).action);
+    }
+
+    @Test
     public void theEndOfALoadStillFinishesTheTotem() {
         totems.put(Site.SEVEN, totem(5, new int[] {11, 12, 14}, 2, 0));
         Map<Integer, Integer> rest = Map.of(ItemID.UNSTRUNG_MAGIC_LONGBOW, 3);

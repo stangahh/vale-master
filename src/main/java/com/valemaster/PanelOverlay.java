@@ -113,7 +113,10 @@ class PanelOverlay extends OverlayPanel {
             case FILL_BASKET:
                 return plugin.bankOpen() ? "Close the bank" : "Fill your basket";
             case EMPTY_BASKET:
-                return "Empty your basket";
+                if (plugin.closeToEmpty()) {
+                    return "Close the bank";
+                }
+                return plugin.toDrop == null ? "Empty your basket" : "Drop 1 " + plugin.toDrop.name;
             case BUILD:
                 return "Build" + totem;
             case CARVE:
@@ -189,6 +192,12 @@ class PanelOverlay extends OverlayPanel {
                         .anyMatch(id -> Basket.isBasket(id) && plugin.leftClickWorks("bag:", id));
                 return oneClick ? "Click your basket" : "Right-click it, pick Fill";
             case EMPTY_BASKET:
+                if (plugin.closeToEmpty()) {
+                    return "Then Empty your basket";
+                }
+                if (plugin.toDrop != null) {
+                    return "Your bag is too full to empty the basket";
+                }
                 return plugin.staleBasket ? "It holds another wood" : "You need the logs in your bag";
             case BUILD:
                 return "Click the totem" + fletchable;
