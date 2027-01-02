@@ -74,6 +74,54 @@ public class PlannerTest {
     }
 
     @Test
+    public void passesATotemThereIsTooLittleForOnTheWayToOneThereIsEnoughFor() {
+        Gear.Supplies premade =
+                new Gear.Supplies(Tier.REDWOOD, ValeMasterConfig.Method.PREMADE, Tier.REDWOOD.decorations.get(0));
+        Map<Integer, Integer> staves = Map.of(ItemID.REDWOOD_HIKING_STAFF, 16);
+        totems.put(Site.EIGHT, totem(Tier.REDWOOD.ordinal() + 1, new int[] {1, 0, 0}, 0, 0));
+        heading = Site.EIGHT;
+        WorldPoint from = new WorldPoint(1364, 3310, 0);
+        WorldPoint to = Site.EIGHT.location;
+        for (int i = 0; i <= 10; i++) {
+            WorldPoint player = new WorldPoint(
+                    from.getX() + (to.getX() - from.getX()) * i / 10,
+                    from.getY() + (to.getY() - from.getY()) * i / 10,
+                    0);
+            assertEquals(Site.EIGHT, Planner.next(totems, null, heading, player, premade, staves, 99, 0, 0).site);
+        }
+        assertEquals(
+                Site.EIGHT, Planner.next(totems, null, heading, Site.TWO.location, premade, staves, 99, 0, 0).site);
+    }
+
+    @Test
+    public void passingAFinishedTotemDoesNotChangeWhereToGo() {
+        totems.put(Site.SEVEN, finished(0));
+        totems.put(Site.EIGHT, finished(0));
+        heading = Site.FIVE;
+
+        assertEquals(Site.FIVE, next(Site.SEVEN, new WorldPoint(1405, 3338, 0), CARRIED, 0).site);
+        assertEquals(Site.FIVE, next(Site.SEVEN, new WorldPoint(1403, 3337, 0), CARRIED, 0).site);
+    }
+
+    /** Two totems pulling either way used to take turns as the player walked. */
+    @Test
+    public void neverTurnsBackToATotemItJustLeftOut() {
+        for (Site last : Site.values()) {
+            for (Site first : Site.values()) {
+                for (int x = 1365; x <= 1480; x += 5) {
+                    for (int y = 3270; y <= 3390; y += 5) {
+                        WorldPoint player = new WorldPoint(x, y, 0);
+                        heading = first;
+                        heading = next(last, player, CARRIED, 0).site;
+                        Site second = next(last, player, CARRIED, 0).site;
+                        assertEquals(last + " " + first + " " + player, heading, second);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     public void doesNotTurnBackForAFallenTotem() {
         assertEquals(Site.FIVE, next(Site.SIX, new WorldPoint(1460, 3322, 0), CARRIED, 0).site);
     }
@@ -215,22 +263,22 @@ public class PlannerTest {
     @Test
     public void basketGainsWhatTheInventoryAndBankLose() {
         Basket tracked = new Basket();
-        tracked.update(1, Map.of(ItemID.MAGIC_LOGS, 20), Map.of(ItemID.MAGIC_LOGS, 100), true);
+        tracked.update(1, Map.of(ItemID.MAGIC_LOGS, 20), Map.of(ItemID.MAGIC_LOGS, 100), 1);
         tracked.used(1, Basket.Use.OTHER);
-        tracked.update(2, Map.of(), Map.of(ItemID.MAGIC_LOGS, 100), true);
+        tracked.update(2, Map.of(), Map.of(ItemID.MAGIC_LOGS, 100), 1);
         assertEquals(20, tracked.total());
 
         tracked.used(2, Basket.Use.OTHER);
-        tracked.update(3, Map.of(), Map.of(ItemID.MAGIC_LOGS, 120), true);
+        tracked.update(3, Map.of(), Map.of(ItemID.MAGIC_LOGS, 120), 1);
         assertEquals(0, tracked.total());
     }
 
     @Test
     public void ordinaryBankingLeavesTheBasketAlone() {
         Basket tracked = new Basket();
-        tracked.update(1, Map.of(), Map.of(ItemID.MAGIC_LOGS, 100), true);
+        tracked.update(1, Map.of(), Map.of(ItemID.MAGIC_LOGS, 100), 1);
         tracked.used(1, Basket.Use.OTHER);
-        tracked.update(2, Map.of(ItemID.MAGIC_LOGS, 20), Map.of(ItemID.MAGIC_LOGS, 80), true);
+        tracked.update(2, Map.of(ItemID.MAGIC_LOGS, 20), Map.of(ItemID.MAGIC_LOGS, 80), 1);
 
         assertEquals(0, tracked.total());
     }
@@ -240,11 +288,11 @@ public class PlannerTest {
         Basket tracked = new Basket();
         int logs = ItemID.REDWOOD_LOGS;
         tracked.load("known," + logs + ":28");
-        tracked.update(1, Map.of(), null, true);
+        tracked.update(1, Map.of(), null, 1);
         tracked.used(1, Basket.Use.EMPTY);
         tracked.message("You empty as many logs as you can carry.");
         tracked.message("You can't empty your basket with no space in your inventory.");
-        tracked.update(2, Map.of(logs, 7), null, false);
+        tracked.update(2, Map.of(logs, 7), null, 0);
 
         assertEquals(21, tracked.count(logs));
     }
@@ -254,7 +302,7 @@ public class PlannerTest {
     private static Basket holding(int count, int inBag, int inBank) {
         Basket basket = new Basket();
         basket.load("known," + RED + ":" + count);
-        basket.update(1, Map.of(RED, inBag), Map.of(RED, inBank), true);
+        basket.update(1, Map.of(RED, inBag), Map.of(RED, inBank), 1);
         return basket;
     }
 
@@ -263,8 +311,8 @@ public class PlannerTest {
     public void aLateBankReportIsNotPartOfAFill() {
         Basket basket = holding(2, 0, 100);
         basket.used(1, Basket.Use.FILL);
-        basket.update(2, Map.of(RED, 25), Map.of(RED, 100), true);
-        basket.update(3, Map.of(), Map.of(RED, 75), true);
+        basket.update(2, Map.of(RED, 25), Map.of(RED, 100), 1);
+        basket.update(3, Map.of(), Map.of(RED, 75), 1);
 
         assertEquals(27, basket.count(RED));
         assertTrue(basket.known());
@@ -276,9 +324,9 @@ public class PlannerTest {
         Basket basket = holding(28, 0, 100);
         basket.used(1, Basket.Use.EMPTY);
         basket.message("You can't empty your basket with no space in your inventory.");
-        basket.update(2, Map.of(), Map.of(RED, 100), false);
+        basket.update(2, Map.of(), Map.of(RED, 100), 0);
         // The bank reports the withdrawal later than the inventory does.
-        basket.update(10, Map.of(RED, 23), Map.of(RED, 100), true);
+        basket.update(10, Map.of(RED, 23), Map.of(RED, 100), 1);
 
         assertEquals(28, basket.count(RED));
     }
@@ -287,8 +335,8 @@ public class PlannerTest {
     public void aWithdrawalReportedByBothAtOnceIsNotAFill() {
         Basket basket = holding(2, 0, 100);
         basket.used(1, Basket.Use.FILL);
-        basket.update(2, Map.of(RED, 25), Map.of(RED, 75), true);
-        basket.update(3, Map.of(), Map.of(RED, 75), true);
+        basket.update(2, Map.of(RED, 25), Map.of(RED, 75), 1);
+        basket.update(3, Map.of(), Map.of(RED, 75), 1);
 
         assertEquals(27, basket.count(RED));
         assertTrue(basket.known());
@@ -299,7 +347,7 @@ public class PlannerTest {
         Basket basket = holding(28, 5, 0);
         basket.used(1, Basket.Use.FILL);
         basket.message("The basket is full.");
-        basket.update(2, Map.of(RED, 5), null, true);
+        basket.update(2, Map.of(RED, 5), null, 1);
 
         assertEquals(28, basket.count(RED));
         assertTrue(basket.known());
@@ -309,8 +357,8 @@ public class PlannerTest {
     public void anExpiredClickClaimsNothing() {
         Basket basket = holding(28, 0, 0);
         basket.used(1, Basket.Use.EMPTY);
-        basket.update(40, Map.of(), null, true);
-        basket.update(41, Map.of(RED, 10), null, true);
+        basket.update(40, Map.of(), null, 1);
+        basket.update(41, Map.of(RED, 10), null, 1);
 
         assertEquals(28, basket.count(RED));
     }
@@ -319,10 +367,782 @@ public class PlannerTest {
     public void emptyingPartWayKeepsTheRest() {
         Basket basket = holding(28, 0, 0);
         basket.used(1, Basket.Use.EMPTY);
-        basket.update(2, Map.of(RED, 18), null, false);
+        basket.update(2, Map.of(RED, 18), null, 0);
 
         assertEquals(10, basket.count(RED));
         assertTrue(basket.known());
+    }
+
+    /** Building frees a slot, so a free slot alone does not mean that everything came out. */
+    @Test
+    public void emptyingIntoAFullBagLeavesTheRestEvenIfASlotIsFreedAtOnce() {
+        Basket basket = holding(28, 0, 0);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.message("You empty as many logs as you can carry.");
+        basket.update(2, Map.of(RED, 18), null, 1);
+
+        assertEquals(10, basket.count(RED));
+        assertTrue(basket.known());
+    }
+
+    @Test
+    public void aDroppedLogIsNotTakenForTheBaskets() {
+        Basket filled = holding(5, 10, 0);
+        filled.dropped(1, RED);
+        filled.used(1, Basket.Use.FILL);
+        filled.update(2, Map.of(), null, 1);
+        assertEquals(14, filled.count(RED));
+
+        Basket emptied = holding(28, 0, 0);
+        emptied.used(1, Basket.Use.EMPTY);
+        emptied.dropped(1, RED);
+        emptied.message("You empty as many logs as you can carry.");
+        emptied.update(2, Map.of(RED, 17), null, 1);
+        assertEquals(10, emptied.count(RED));
+    }
+
+    @Test
+    public void fillingAgainStraightAfterEmptyingKeepsTheCount() {
+        Basket basket = holding(10, 3, 0);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.used(1, Basket.Use.FILL);
+        basket.message("You empty your basket.");
+        basket.update(2, Map.of(), null, 1);
+
+        assertEquals(13, basket.count(RED));
+        assertTrue(basket.known());
+    }
+
+    @Test
+    public void aFillWithNoLogsDoesNotClaimALaterDeposit() {
+        Basket basket = holding(0, 0, 100);
+        basket.used(1, Basket.Use.FILL);
+        basket.message("You have no logs that can be stored in the basket.");
+        basket.update(2, Map.of(), null, 1);
+        basket.update(3, Map.of(RED, 14), null, 1);
+        basket.update(4, Map.of(), null, 1);
+
+        assertEquals(0, basket.total());
+    }
+
+    @Test
+    public void doubleClickingEmptyKeepsTheFillBeforeIt() {
+        Basket basket = holding(14, 7, 0);
+        basket.used(1, Basket.Use.FILL);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.update(2, Map.of(), null, 1);
+        basket.message("You empty as many logs as you can carry.");
+        basket.update(3, Map.of(RED, 7), null, 0);
+
+        assertEquals(14, basket.count(RED));
+        assertTrue(basket.known());
+    }
+
+    @Test
+    public void aFillBeforeTheBagIsSeenLeavesTheCountUnknown() {
+        Basket basket = new Basket();
+        basket.load("known");
+        basket.used(1, Basket.Use.FILL);
+        basket.update(1, Map.of(), null, 1);
+
+        assertTrue(!basket.known());
+    }
+
+    @Test
+    public void aFillClickedWhileTheGameSaysItIsEmptyStillCounts() {
+        Basket basket = holding(0, 6, 0);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.used(1, Basket.Use.FILL);
+        basket.message("Your basket is empty.");
+        basket.update(2, Map.of(), null, 1);
+
+        assertEquals(6, basket.count(RED));
+    }
+
+    @Test
+    public void theLastLogsGoOutWithEnoughDecorationsToFinish() {
+        Gear.Supplies redwood = new Gear.Supplies(
+                Tier.REDWOOD,
+                ValeMasterConfig.Method.FLETCH,
+                Tier.REDWOOD.toFletch(99, ValeMasterConfig.FletchFor.FASTEST_XP));
+        Map<Integer, Integer> available = Map.of(RED, 2, ItemID.REDWOOD_HIKING_STAFF, 70);
+
+        assertTrue(Gear.trip(redwood, 22, true, 8, available, Map.of(), 99).decorationCount() >= 4);
+    }
+
+    /** Seen in game: 22 more logs in the bag after withdrawing into 25 free slots. */
+    @Test
+    public void aFillLandingWithAWithdrawalIsCounted() {
+        Basket basket = holding(25, 0, 0);
+        basket.withdrawn(1, RED, 500);
+        basket.used(2, Basket.Use.FILL);
+        basket.message("You don't have enough inventory space to withdraw that many.");
+        basket.update(2, Map.of(RED, 22), null, 3);
+
+        assertEquals(28, basket.count(RED));
+        assertTrue(basket.known());
+    }
+
+    @Test
+    public void aFillThatHidesAWholeWithdrawalIsCounted() {
+        Basket basket = holding(0, 0, 0);
+        basket.withdrawn(1, RED, 500);
+        basket.used(2, Basket.Use.FILL);
+        basket.message("You don't have enough inventory space to withdraw that many.");
+        basket.update(2, Map.of(), null, 25);
+
+        assertEquals(25, basket.count(RED));
+    }
+
+    @Test
+    public void aFillHidesTheBanksLastLogsToo() {
+        Basket basket = holding(20, 0, 0);
+        basket.withdrawn(1, RED, 10);
+        basket.used(2, Basket.Use.FILL);
+        basket.update(2, Map.of(RED, 2), null, 23);
+        assertEquals(28, basket.count(RED));
+
+        Basket all = holding(0, 0, 0);
+        all.withdrawn(1, RED, 10);
+        all.used(2, Basket.Use.FILL);
+        for (int tick = 2; tick <= 4; tick++) {
+            all.update(tick, Map.of(), null, 25);
+        }
+        assertEquals(10, all.count(RED));
+    }
+
+    @Test
+    public void anEmptyIsCountedWhenTheBankReportsAnEarlierWithdrawal() {
+        Basket basket = new Basket();
+        basket.message("The basket contains: 28 x Redwood logs");
+        basket.update(1, Map.of(RED, 2), Map.of(RED, 100), 8);
+        basket.used(2, Basket.Use.EMPTY);
+        basket.message("You empty as many logs as you can carry.");
+        basket.update(2, Map.of(RED, 10), Map.of(RED, 90), 0);
+
+        assertEquals(20, basket.count(RED));
+    }
+
+    @Test
+    public void aFillStraightAfterEmptyingIntoTheBankIsCounted() {
+        Basket basket = holding(2, 0, 0);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.withdrawn(2, RED, 4);
+        basket.used(2, Basket.Use.FILL);
+        basket.message("You empty your basket into the bank.");
+        for (int tick = 2; tick <= 5; tick++) {
+            basket.update(tick, Map.of(), null, 26);
+        }
+
+        assertEquals(6, basket.count(RED));
+        assertTrue(basket.known());
+    }
+
+    @Test
+    public void withdrawingAndFillingTwiceInARowCountsBoth() {
+        Basket basket = holding(0, 0, 0);
+        basket.withdrawn(1, ItemID.OAK_LOGS, 1);
+        basket.used(1, Basket.Use.FILL);
+        basket.update(1, Map.of(), null, 26);
+        basket.withdrawn(3, RED, 400);
+        basket.used(3, Basket.Use.FILL);
+        basket.message("You don't have enough inventory space to withdraw that many.");
+        basket.update(3, Map.of(), null, 26);
+
+        assertEquals(1, basket.count(ItemID.OAK_LOGS));
+        assertEquals(26, basket.count(RED));
+    }
+
+    @Test
+    public void aSecondFillWithNothingLeftKeepsTheFirst() {
+        Basket basket = holding(0, 0, 0);
+        basket.withdrawn(1, RED, 7);
+        basket.used(1, Basket.Use.FILL);
+        basket.update(1, Map.of(), null, 26);
+        basket.used(2, Basket.Use.FILL);
+        basket.message("You have no logs that can be stored in the basket.");
+        basket.update(2, Map.of(), null, 26);
+
+        assertEquals(7, basket.count(RED));
+    }
+
+    @Test
+    public void aWithdrawalWithNoRoomDoesNotClaimAnEarlierOnesLogs() {
+        Basket basket = holding(9, 0, 0);
+        basket.withdrawn(1, RED, 500);
+        basket.withdrawn(2, ItemID.MAGIC_LOGS, 73);
+        basket.used(2, Basket.Use.FILL);
+        basket.message("You don't have enough inventory space to withdraw that many.");
+        basket.update(2, Map.of(RED, 3), null, 0);
+        basket.update(3, Map.of(), null, 3);
+
+        assertEquals(12, basket.count(RED));
+        assertEquals(12, basket.total());
+    }
+
+    @Test
+    public void aLogDroppedAsATotemIsBuiltCountsAsWellAsTheBuildLog() {
+        Basket basket = holding(28, 8, 0);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.dropped(2, RED);
+        basket.message("You empty as many logs as you can carry.");
+        basket.message("You erect a redwood totem.");
+        basket.update(2, Map.of(RED, 18), null, 2);
+
+        assertEquals(16, basket.count(RED));
+    }
+
+    @Test
+    public void withdrawingFillingAndEmptyingAtOnceIsNotKnown() {
+        Basket basket = holding(11, 0, 0);
+        basket.withdrawn(1, ItemID.OAK_LOGS, 1);
+        basket.used(1, Basket.Use.FILL);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.message("You empty as many logs as you can carry.");
+        basket.update(1, Map.of(RED, 3), null, 0);
+
+        assertFalse(basket.known());
+    }
+
+    @Test
+    public void anUnknownWithdrawalThatWentStraightInIsNotKnown() {
+        Basket basket = holding(0, 0, 0);
+        basket.withdrawn(1, RED, 0);
+        basket.used(1, Basket.Use.FILL);
+        for (int tick = 1; tick <= 4; tick++) {
+            basket.update(tick, Map.of(), null, 18);
+        }
+
+        assertFalse(basket.known());
+    }
+
+    @Test
+    public void aRefusedWithdrawalChangesNothing() {
+        Basket basket = holding(25, 25, 0);
+        basket.withdrawn(1, RED, 0);
+        basket.message("You don't have enough inventory space.");
+        basket.used(2, Basket.Use.FILL);
+        basket.update(2, Map.of(RED, 22), null, 3);
+
+        assertEquals(28, basket.count(RED));
+        assertTrue(basket.known());
+    }
+
+    @Test
+    public void aDoubleClickedWithdrawalIsStillCounted() {
+        Basket basket = holding(1, 0, 0);
+        basket.withdrawn(1, RED, 500);
+        basket.withdrawn(1, RED, 500);
+        basket.used(2, Basket.Use.FILL);
+        basket.message("You don't have enough inventory space to withdraw that many.");
+        basket.message("You don't have enough inventory space.");
+        basket.update(2, Map.of(), null, 18);
+
+        assertEquals(19, basket.count(RED));
+    }
+
+    @Test
+    public void withdrawingSomethingElseKeepsTheLogsThatWentStraightIn() {
+        Basket basket = holding(0, 0, 0);
+        basket.withdrawn(1, RED, 11);
+        basket.used(1, Basket.Use.FILL);
+        basket.update(1, Map.of(), null, 27);
+        basket.banking(3);
+        basket.message("You don't have enough inventory space to withdraw that many.");
+        basket.update(3, Map.of(), null, 0);
+
+        assertEquals(11, basket.count(RED));
+    }
+
+    @Test
+    public void aDropFromAWhileAgoIsNotPartOfAFill() {
+        Basket basket = holding(0, 8, 0);
+        basket.dropped(1, RED);
+        basket.update(1, Map.of(RED, 8), null, 1);
+        basket.used(3, Basket.Use.FILL);
+        basket.update(4, Map.of(), null, 9);
+
+        assertEquals(8, basket.count(RED));
+    }
+
+    @Test
+    public void aRefusedWithdrawalMeansTheBagWasFullBeforeTheFill() {
+        Basket basket = holding(0, 0, 0);
+        basket.withdrawn(1, RED, 5);
+        basket.withdrawn(2, RED, 5000);
+        basket.used(2, Basket.Use.FILL);
+        basket.message("You don't have enough inventory space.");
+        basket.update(2, Map.of(), null, 5);
+
+        assertEquals(5, basket.count(RED));
+    }
+
+    @Test
+    public void aRefusedEmptyDoesNotCancelTheFillAfterIt() {
+        Basket basket = holding(28, 0, 0);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.used(2, Basket.Use.FILL);
+        basket.message("You empty as many logs as you can carry.");
+        basket.message("You can't empty your basket with no space in your inventory.");
+        basket.update(2, Map.of(RED, 26), null, 0);
+        basket.update(3, Map.of(), null, 26);
+
+        assertEquals(28, basket.count(RED));
+    }
+
+    @Test
+    public void aFillAndAnEmptyThatSwapWoodsAreBothCounted() {
+        Basket basket = new Basket();
+        basket.message("The basket contains: 23 x Maple logs");
+        basket.update(1, Map.of(ItemID.MAGIC_LOGS, 24), null, 0);
+        basket.used(2, Basket.Use.FILL);
+        basket.used(3, Basket.Use.EMPTY);
+        basket.message("You empty as many logs as you can carry.");
+        basket.update(3, Map.of(ItemID.MAGIC_LOGS, 19, ItemID.MAPLE_LOGS, 5), null, 0);
+
+        assertEquals(18, basket.count(ItemID.MAPLE_LOGS));
+        assertEquals(5, basket.count(ItemID.MAGIC_LOGS));
+    }
+
+    @Test
+    public void aFullBasketEmptiedAtOnceIsNoLongerFull() {
+        Basket basket = holding(28, 8, 0);
+        basket.used(1, Basket.Use.FILL);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.message("The basket is full.");
+        basket.message("You empty as many logs as you can carry.");
+        basket.update(2, Map.of(RED, 24), null, 0);
+
+        assertEquals(12, basket.count(RED));
+    }
+
+    @Test
+    public void withdrawnLogsAreNotALaterEmptys() {
+        Basket basket = holding(20, 0, 0);
+        basket.withdrawn(1, RED, 500);
+        basket.used(2, Basket.Use.EMPTY);
+        basket.message("You don't have enough inventory space to withdraw that many.");
+        basket.update(2, Map.of(RED, 2), null, 0);
+        basket.message("You can't empty your basket with no space in your inventory.");
+        basket.update(3, Map.of(RED, 2), null, 0);
+
+        assertEquals(20, basket.count(RED));
+    }
+
+    @Test
+    public void anEmptyTheGameReportsIsCountedWithoutItsOwnClick() {
+        Basket basket = holding(5, 0, 0);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.message("You empty as many logs as you can carry.");
+        basket.message("You erect a redwood totem.");
+        basket.update(1, Map.of(RED, 2), null, 1);
+        assertEquals(2, basket.count(RED));
+
+        basket.message("You empty as many logs as you can carry.");
+        basket.update(2, Map.of(RED, 3), null, 0);
+        assertEquals(1, basket.count(RED));
+    }
+
+    @Test
+    public void aDroppedLogIsCountedOnceBetweenTwoEmpties() {
+        Basket basket = holding(10, 2, 0);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.dropped(2, RED);
+        basket.message("You empty as many logs as you can carry.");
+        basket.update(2, Map.of(RED, 2), null, 1);
+        assertEquals(9, basket.count(RED));
+
+        basket.used(2, Basket.Use.EMPTY);
+        basket.message("You empty as many logs as you can carry.");
+        basket.update(3, Map.of(RED, 3), null, 1);
+        assertEquals(8, basket.count(RED));
+    }
+
+    @Test
+    public void anEarlierFillsRefusalDoesNotCancelTheLaterOne() {
+        Basket basket = holding(6, 0, 0);
+        basket.used(1, Basket.Use.FILL);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.used(2, Basket.Use.FILL);
+        basket.message("You have no logs that can be stored in the basket.");
+        basket.message("You empty as many logs as you can carry.");
+        basket.update(2, Map.of(RED, 2), null, 0);
+        assertEquals(4, basket.count(RED));
+
+        basket.update(3, Map.of(), null, 2);
+        assertEquals(6, basket.count(RED));
+    }
+
+    /** Seen in game: a log picked up never reached the bag, and came out with the next Empty. */
+    @Test
+    public void anOpenBasketTakesInAPickedUpLog() {
+        Basket basket = holding(3, 1, 0);
+        basket.open = true;
+        basket.pickedUp(RED);
+        basket.update(2, Map.of(RED, 1), null, 5);
+        assertEquals(4, basket.count(RED));
+
+        basket.pickedUp(RED);
+        basket.update(3, Map.of(RED, 2), null, 4);
+        assertEquals(4, basket.count(RED));
+    }
+
+    @Test
+    public void aLogPickedUpIntoTheBagIsNotTheBaskets() {
+        Basket basket = holding(15, 15, 0);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.pickedUp(RED);
+        basket.message("You empty as many logs as you can carry.");
+        basket.update(2, Map.of(RED, 20), null, 0);
+        assertEquals(11, basket.count(RED));
+
+        basket = holding(0, 14, 0);
+        basket.used(1, Basket.Use.FILL);
+        basket.pickedUp(RED);
+        basket.update(2, Map.of(RED, 1), null, 15);
+        assertEquals(14, basket.count(RED));
+    }
+
+    @Test
+    public void aLogPickedUpJustAfterEmptyingIsInside() {
+        Basket basket = holding(11, 0, 0);
+        basket.open = true;
+        basket.used(1, Basket.Use.EMPTY);
+        basket.message("You empty your basket.");
+        basket.pickedUp(RED);
+        basket.update(2, Map.of(RED, 11), null, 1);
+
+        assertEquals(1, basket.count(RED));
+    }
+
+    @Test
+    public void aFillStillCountsWhenBuildingIsClickedAfterAnEmpty() {
+        Basket basket = holding(14, 5, 0);
+        basket.used(1, Basket.Use.FILL);
+        basket.used(2, Basket.Use.EMPTY);
+        basket.used(2, Basket.Use.EMPTY);
+        basket.cancel(2);
+        basket.update(2, Map.of(), null, 5);
+        assertEquals(19, basket.count(RED));
+
+        basket.message("You empty as many logs as you can carry.");
+        basket.update(3, Map.of(RED, 5), null, 0);
+        assertEquals(14, basket.count(RED));
+    }
+
+    @Test
+    public void moreOfAWoodThanWasCountedMakesTheCountUnknown() {
+        Basket basket = holding(28, 0, 0);
+        basket.used(1, Basket.Use.FILL);
+        basket.used(2, Basket.Use.EMPTY);
+        basket.message("You empty as many logs as you can carry.");
+        basket.update(2, Map.of(RED, 14, ItemID.MAPLE_LOGS, 11), null, 0);
+
+        assertFalse(basket.known());
+    }
+
+    /** Seen in game on 2 January 2027, with both clicked as fast as possible. */
+    @Test
+    public void aFillHiddenByAnEmptyBasketMessageIsCounted() {
+        Basket basket = holding(0, 8, 0);
+        basket.used(1, Basket.Use.FILL);
+        basket.used(1, Basket.Use.FILL);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.message("Your basket is empty.");
+        basket.message("Your basket is empty.");
+        basket.message("You have no logs that can be stored in the basket.");
+        basket.update(1, Map.of(), null, 20);
+        assertEquals(8, basket.count(RED));
+
+        basket.used(2, Basket.Use.EMPTY);
+        basket.message("You empty your basket.");
+        basket.message("Your basket is empty.");
+        basket.update(2, Map.of(RED, 8), null, 12);
+        assertEquals(0, basket.count(RED));
+    }
+
+    @Test
+    public void aLogPickedUpAsAnInterruptedFillLandsGoesInToo() {
+        Basket basket = holding(0, 14, 0);
+        basket.used(1, Basket.Use.FILL);
+        basket.cancel(1);
+        basket.pickedUp(RED);
+        basket.update(2, Map.of(), null, 20);
+
+        assertTrue(basket.count(RED) >= 14);
+    }
+
+    @Test
+    public void depositedLogsAreNotTheFills() {
+        Basket basket = new Basket();
+        basket.load("known,");
+        basket.update(1, Map.of(RED, 4, ItemID.YEW_LOGS, 5), Map.of(), 1);
+        basket.deposited(2, ItemID.YEW_LOGS, true);
+        basket.used(2, Basket.Use.FILL);
+        basket.update(3, Map.of(), null, 10);
+
+        assertEquals(4, basket.count(RED));
+        assertEquals(0, basket.count(ItemID.YEW_LOGS));
+    }
+
+    @Test
+    public void aDropHiddenByAPickUpIsNotMistakenForTheFill() {
+        Basket basket = holding(0, 1, 0);
+        basket.pickedUp(RED);
+        basket.dropped(2, RED);
+        basket.update(2, Map.of(RED, 1), null, 5);
+        basket.used(3, Basket.Use.FILL);
+        basket.update(3, Map.of(), null, 6);
+
+        assertEquals(1, basket.count(RED));
+    }
+
+    @Test
+    public void twoWoodsWithdrawnAndFilledAtOnceLeaveTheCountUnknown() {
+        Basket basket = holding(0, 0, 100);
+        basket.withdrawn(2, ItemID.YEW_LOGS, 4);
+        basket.withdrawn(2, RED, 2);
+        basket.used(2, Basket.Use.FILL);
+
+        assertFalse(basket.known());
+    }
+
+    @Test
+    public void refusalsOfTwoFillsBeforeAnEmptyDoNotCancelTheFillAfterIt() {
+        Basket basket = new Basket();
+        basket.load("known," + RED + ":22");
+        basket.update(1, Map.of(), null, 26);
+        basket.used(2, Basket.Use.FILL);
+        basket.used(2, Basket.Use.FILL);
+        basket.used(2, Basket.Use.EMPTY);
+        basket.update(2, Map.of(), null, 26);
+        basket.used(3, Basket.Use.FILL);
+        basket.message("You have no logs that can be stored in the basket.");
+        basket.message("You have no logs that can be stored in the basket.");
+        basket.message("You empty your basket.");
+        basket.update(3, Map.of(RED, 22), null, 4);
+        basket.update(4, Map.of(), null, 26);
+
+        assertTrue(basket.known());
+        assertEquals(22, basket.count(RED));
+    }
+
+    @Test
+    public void aDropBeforeTheBagIsSeenIsNotTakenFromTheFill() {
+        Basket basket = new Basket();
+        basket.load("known," + RED + ":10");
+        basket.dropped(1, RED);
+        basket.update(1, Map.of(RED, 5), null, 20);
+        basket.used(2, Basket.Use.FILL);
+        basket.update(2, Map.of(), null, 25);
+
+        assertEquals(15, basket.count(RED));
+    }
+
+    /** Nothing in the bag's change says which of them it was, so a number would be a guess. */
+    @Test
+    public void overlappingMovesLeaveTheCountUnknown() {
+        Basket basket = holding(8, 0, 100);
+        basket.withdrawn(2, RED, 4);
+        basket.used(2, Basket.Use.EMPTY);
+        basket.update(3, Map.of(RED, 12), null, 10);
+        assertFalse("withdrawn and emptied", basket.known());
+
+        basket = holding(3, 5, 0);
+        basket.dropped(2, RED);
+        basket.used(2, Basket.Use.EMPTY);
+        basket.update(3, Map.of(RED, 7), null, 0);
+        assertFalse("dropped and emptied", basket.known());
+    }
+
+    @Test
+    public void anEmptyAnsweredInFullSettlesTheCountDespiteAnOverlap() {
+        Basket basket = holding(8, 0, 100);
+        basket.withdrawn(2, RED, 4);
+        basket.used(2, Basket.Use.EMPTY);
+        basket.message("You empty your basket.");
+        basket.update(3, Map.of(RED, 12), null, 10);
+
+        assertTrue(basket.known());
+        assertEquals(0, basket.count(RED));
+    }
+
+    @Test
+    public void aWithdrawalThenAFillStaysKnown() {
+        Basket basket = holding(0, 0, 100);
+        basket.withdrawn(2, RED, 20);
+        basket.update(3, Map.of(RED, 20), null, 4);
+        basket.used(3, Basket.Use.FILL);
+        basket.update(4, Map.of(), null, 24);
+
+        assertTrue(basket.known());
+        assertEquals(20, basket.count(RED));
+    }
+
+    @Test
+    public void depositingABagWithoutLogsDoesNotHideTheFillAfterIt() {
+        Basket basket = holding(0, 0, 100);
+        basket.deposited(2, RED, true);
+        basket.withdrawn(3, RED, 4);
+        basket.used(4, Basket.Use.FILL);
+        basket.update(4, Map.of(RED, 4), null, 20);
+        basket.update(5, Map.of(), null, 24);
+
+        assertTrue(!basket.known() || basket.count(RED) == 4);
+    }
+
+    @Test
+    public void choppingWithAnOpenBasketLeavesTheCountUnknown() {
+        Basket basket = holding(3, 0, 0);
+        basket.open = true;
+        basket.chopped();
+        basket.update(2, Map.of(), null, 5);
+
+        assertFalse(basket.known());
+    }
+
+    @Test
+    public void aFillLaterOnKeepsTheOneThatWentStraightIn() {
+        Basket basket = holding(0, 0, 0);
+        basket.withdrawn(1, RED, 7);
+        basket.used(1, Basket.Use.FILL);
+        basket.update(1, Map.of(), null, 26);
+        basket.update(3, Map.of(), null, 26);
+        basket.used(4, Basket.Use.FILL);
+        basket.message("You have no logs that can be stored in the basket.");
+        basket.update(4, Map.of(), null, 26);
+
+        assertEquals(7, basket.count(RED));
+    }
+
+    @Test
+    public void clickingTheTotemAfterAnEmptyAndAFillKeepsTheEmpty() {
+        Basket basket = holding(10, 9, 0);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.used(2, Basket.Use.FILL);
+        basket.cancel(2);
+        basket.message("You empty as many logs as you can carry.");
+        basket.update(2, Map.of(RED, 16), null, 0);
+        basket.update(3, Map.of(), null, 17);
+
+        assertEquals(19, basket.count(RED));
+    }
+
+    @Test
+    public void withdrawnLogsAreNotAnEarlierEmptys() {
+        Basket basket = holding(4, 0, 0);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.update(2, Map.of(), null, 24);
+        basket.withdrawn(10, RED, 500);
+        basket.update(10, Map.of(RED, 24), null, 0);
+
+        assertEquals(4, basket.count(RED));
+        assertTrue(basket.known());
+    }
+
+    @Test
+    public void aFillAfterTheWithdrawalArrivedCountsOnce() {
+        Basket basket = holding(0, 0, 0);
+        basket.withdrawn(1, RED, 500);
+        basket.message("You don't have enough inventory space to withdraw that many.");
+        basket.update(1, Map.of(RED, 25), null, 0);
+        basket.used(2, Basket.Use.FILL);
+        basket.update(2, Map.of(), null, 25);
+
+        assertEquals(25, basket.count(RED));
+    }
+
+    @Test
+    public void aFillAfterADoubleClickedEmptyStillCounts() {
+        Basket basket = holding(1, 6, 0);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.used(1, Basket.Use.FILL);
+        basket.message("You empty your basket.");
+        basket.message("Your basket is empty.");
+        basket.update(2, Map.of(), null, 1);
+
+        assertEquals(7, basket.count(RED));
+        assertTrue(basket.known());
+    }
+
+    @Test
+    public void aFullBagIsUsedUpBeforeTheBasketIsEmptied() {
+        Gear.Supplies shields = new Gear.Supplies(
+                Tier.REDWOOD,
+                ValeMasterConfig.Method.FLETCH,
+                Tier.REDWOOD.decorations.stream()
+                        .filter(d -> d.logs == 2)
+                        .findFirst()
+                        .orElseThrow());
+        TotemState carved = new TotemState(5, new int[] {11, 12, 14}, 1, new int[] {2, 3, 5}, 0, 0);
+
+        assertEquals(Planner.Action.BUILD, useUp(TotemState.EMPTY, shields, 2, 3).action);
+        assertEquals(Planner.Action.DECORATE, useUp(carved, shields, 2, 3).action);
+        assertEquals(Planner.Action.FLETCH, useUp(carved, shields, 0, 3).action);
+        assertEquals(1, useUp(carved, shields, 0, 3).toFletch);
+        assertNull(useUp(carved, shields, 0, 1));
+        assertNull(useUp(TotemState.EMPTY, shields, 2, 0));
+    }
+
+    private static Planner.Step useUp(TotemState totem, Gear.Supplies supplies, int decorations, int logs) {
+        return Planner.useUp(Site.SEVEN, totem, supplies, decorations, logs);
+    }
+
+    @Test
+    public void theSecondOfADoubleClickedEmptyMovesNothing() {
+        Basket basket = holding(28, 0, 0);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.used(1, Basket.Use.EMPTY);
+        basket.message("You empty as many logs as you can carry.");
+        basket.message("You can't empty your basket with no space in your inventory.");
+        basket.update(2, Map.of(RED, 18), null, 0);
+        assertEquals(10, basket.count(RED));
+
+        // Withdrawn from the bank straight after.
+        basket.update(3, Map.of(RED, 19), null, 0);
+        assertEquals(10, basket.count(RED));
+        assertTrue(basket.known());
+    }
+
+    /** A totem is often clicked before the filled logs have gone. */
+    @Test
+    public void clickingATotemStraightAfterFillKeepsTheCount() {
+        Basket basket = holding(0, 20, 0);
+        basket.used(1, Basket.Use.FILL);
+        basket.cancel(1);
+        basket.update(2, Map.of(), null, 1);
+
+        assertEquals(20, basket.count(RED));
+    }
+
+    @Test
+    public void logsUsedAfterAFillAreNotTakenForIt() {
+        Basket basket = holding(0, 20, 0);
+        basket.used(1, Basket.Use.FILL);
+        basket.cancel(1);
+        basket.update(2, Map.of(RED, 18), null, 1);
+
+        assertEquals(0, basket.count(RED));
+    }
+
+    @Test
+    public void aTotemBuiltInTheSameTickDoesNotUpsetTheCount() {
+        Basket filled = holding(0, 20, 0);
+        filled.used(1, Basket.Use.FILL);
+        filled.message("You erect a redwood totem.");
+        filled.update(2, Map.of(), null, 1);
+        assertEquals(19, filled.count(RED));
+
+        Basket emptied = holding(28, 18, 0);
+        emptied.used(1, Basket.Use.EMPTY);
+        emptied.message("You erect a redwood totem.");
+        emptied.message("You empty as many logs as you can carry.");
+        emptied.update(2, Map.of(RED, 18), null, 0);
+        assertEquals(27, emptied.count(RED));
     }
 
     /** Fletching is often clicked before the emptied logs have arrived. */
@@ -330,8 +1150,8 @@ public class PlannerTest {
     public void usingTheKnifeStraightAfterEmptyKeepsTheCount() {
         Basket basket = holding(28, 0, 0);
         basket.used(1, Basket.Use.EMPTY);
-        basket.cancel();
-        basket.update(2, Map.of(RED, 18), null, false);
+        basket.cancel(0);
+        basket.update(2, Map.of(RED, 18), null, 0);
 
         assertEquals(10, basket.count(RED));
     }
@@ -342,14 +1162,14 @@ public class PlannerTest {
         Basket emptied = holding(28, 0, 0);
         emptied.trace = lines::add;
         emptied.used(1, Basket.Use.EMPTY);
-        emptied.update(2, Map.of(RED, 10), null, true);
+        emptied.update(2, Map.of(RED, 10), null, 1);
         assertTrue(lines.contains("basket mismatch counted=28 actual=10"));
 
         lines.clear();
         Basket told = holding(28, 0, 0);
         told.trace = lines::add;
         told.message("You empty your basket.");
-        told.update(2, Map.of(RED, 2), null, true);
+        told.update(2, Map.of(RED, 2), null, 1);
         assertTrue(lines.contains("basket mismatch counted=28 actual=2"));
     }
 
@@ -359,17 +1179,17 @@ public class PlannerTest {
         Basket basket = holding(11, 17, 0);
         basket.used(1, Basket.Use.FILL);
         basket.used(1, Basket.Use.EMPTY);
-        basket.update(2, Map.of(), null, true);
-        basket.update(3, Map.of(RED, 17), null, false);
+        basket.update(2, Map.of(), null, 1);
+        basket.update(3, Map.of(RED, 17), null, 0);
         assertEquals(11, basket.count(RED));
         assertTrue(basket.known());
 
         basket = holding(28, 0, 0);
         basket.used(1, Basket.Use.EMPTY);
         basket.used(1, Basket.Use.FILL);
-        basket.update(2, Map.of(RED, 17), null, false);
+        basket.update(2, Map.of(RED, 17), null, 0);
         assertEquals(11, basket.count(RED));
-        basket.update(3, Map.of(), null, true);
+        basket.update(3, Map.of(), null, 1);
         assertEquals(28, basket.count(RED));
     }
 
@@ -415,12 +1235,12 @@ public class PlannerTest {
         tracked.load("known," + ItemID.REDWOOD_LOGS + ":24");
         // The bank closed before it could report the log leaving it.
         Map<Integer, Integer> bank = Map.of(ItemID.REDWOOD_LOGS, 500);
-        tracked.update(1, Map.of(), bank, true);
+        tracked.update(1, Map.of(), bank, 1);
         tracked.used(1, Basket.Use.FILL);
-        tracked.update(2, Map.of(ItemID.REDWOOD_LOGS, 1), bank, true);
+        tracked.update(2, Map.of(ItemID.REDWOOD_LOGS, 1), bank, 1);
         assertEquals(24, tracked.total());
 
-        tracked.update(3, Map.of(), bank, true);
+        tracked.update(3, Map.of(), bank, 1);
         assertEquals(25, tracked.total());
     }
 
@@ -438,26 +1258,46 @@ public class PlannerTest {
     public void aSlowFillStillCounts() {
         Basket tracked = new Basket();
         Map<Integer, Integer> full = Map.of(ItemID.REDWOOD_LOGS, 26);
-        tracked.update(896, full, null, true);
+        tracked.update(896, full, null, 1);
         tracked.used(896, Basket.Use.OTHER);
-        tracked.update(897, full, null, true);
-        tracked.update(908, Map.of(), null, true);
+        tracked.update(897, full, null, 1);
+        tracked.update(908, Map.of(), null, 1);
         assertEquals(26, tracked.total());
 
-        tracked.update(909, Map.of(ItemID.REDWOOD_LOGS, 5), null, true);
-        tracked.update(910, Map.of(), null, true);
+        tracked.update(909, Map.of(ItemID.REDWOOD_LOGS, 5), null, 1);
+        tracked.update(910, Map.of(), null, 1);
         assertEquals(26, tracked.total());
     }
 
     @Test
     public void loggingUsedByHandAfterABasketClickIsNotCounted() {
         Basket tracked = new Basket();
-        tracked.update(1, Map.of(ItemID.REDWOOD_LOGS, 5), null, true);
+        tracked.update(1, Map.of(ItemID.REDWOOD_LOGS, 5), null, 1);
         tracked.used(1, Basket.Use.OTHER);
-        tracked.cancel();
-        tracked.update(2, Map.of(ItemID.REDWOOD_LOGS, 4), null, true);
+        tracked.cancel(0);
+        tracked.update(2, Map.of(ItemID.REDWOOD_LOGS, 4), null, 1);
 
         assertEquals(0, tracked.total());
+    }
+
+    /** Walking round a cliff makes flowers on the other side look near, then far, then near again. */
+    @Test
+    public void flowersDroppedForBeingTooFarAreNotChosenAgain() {
+        WorldPoint totem = new WorldPoint(1398, 3329, 0);
+        List<WorldPoint> flowers = List.of(new WorldPoint(1422, 3317, 0), new WorldPoint(1422, 3314, 0));
+        WorldPoint near = new WorldPoint(1418, 3342, 0);
+        TrailRoute route = new TrailRoute();
+        int detour = 24 + 3 + 24 - 20;
+        route.update(flowers, near, totem, detour + 6);
+        assertEquals(2, route.remaining().size());
+
+        route.update(flowers, new WorldPoint(1405, 3352, 0), totem, 1);
+        assertTrue(route.remaining().isEmpty());
+        route.update(flowers, near, totem, detour + 6);
+        assertTrue(route.remaining().isEmpty());
+
+        route.update(flowers, near, new WorldPoint(1398, 3328, 0), detour + 7);
+        assertEquals(2, route.remaining().size());
     }
 
     @Test
@@ -494,9 +1334,9 @@ public class PlannerTest {
     @Test
     public void aFillThatLeavesLogsBehindMeansTheBasketIsFull() {
         Basket tracked = new Basket();
-        tracked.update(1, Map.of(ItemID.REDWOOD_LOGS, 25), null, false);
+        tracked.update(1, Map.of(ItemID.REDWOOD_LOGS, 25), null, 0);
         tracked.used(1, Basket.Use.FILL);
-        tracked.update(2, Map.of(ItemID.REDWOOD_LOGS, 22), null, true);
+        tracked.update(2, Map.of(ItemID.REDWOOD_LOGS, 22), null, 1);
 
         assertTrue(tracked.known());
         assertEquals(28, tracked.total());
@@ -505,13 +1345,13 @@ public class PlannerTest {
     @Test
     public void anEmptyIntoAFullInventoryLeavesTheCountUnsure() {
         Basket tracked = new Basket();
-        tracked.update(1, Map.of(), null, true);
+        tracked.update(1, Map.of(), null, 1);
         tracked.used(1, Basket.Use.EMPTY);
-        tracked.update(2, Map.of(ItemID.REDWOOD_LOGS, 19), null, false);
+        tracked.update(2, Map.of(ItemID.REDWOOD_LOGS, 19), null, 0);
         assertTrue(!tracked.known());
 
         tracked.used(2, Basket.Use.EMPTY);
-        tracked.update(3, Map.of(ItemID.REDWOOD_LOGS, 27), null, true);
+        tracked.update(3, Map.of(ItemID.REDWOOD_LOGS, 27), null, 1);
         assertTrue(tracked.known());
         assertEquals(0, tracked.total());
     }
@@ -611,10 +1451,10 @@ public class PlannerTest {
     @Test
     public void emptyingThroughTheCheckDialogIsCounted() {
         Basket tracked = new Basket();
-        tracked.update(1, Map.of(), null, true);
+        tracked.update(1, Map.of(), null, 1);
         tracked.message("The basket contains: 12 x Oak logs.");
-        tracked.update(2, Map.of(), null, true);
-        tracked.update(9, Map.of(ItemID.OAK_LOGS, 12), null, true);
+        tracked.update(2, Map.of(), null, 1);
+        tracked.update(9, Map.of(ItemID.OAK_LOGS, 12), null, 1);
 
         assertTrue(tracked.known());
         assertEquals(0, tracked.total());
@@ -624,10 +1464,10 @@ public class PlannerTest {
     public void aFillThatDoesNothingIsNotTakenToMeanFull() {
         Basket tracked = new Basket();
         Map<Integer, Integer> inventory = Map.of(ItemID.REDWOOD_LOGS, 25);
-        tracked.update(1, inventory, null, false);
+        tracked.update(1, inventory, null, 0);
         tracked.used(1, Basket.Use.FILL);
         for (int tick = 2; tick < 60; tick++) {
-            tracked.update(tick, inventory, null, false);
+            tracked.update(tick, inventory, null, 0);
         }
 
         assertEquals(0, tracked.total());
@@ -637,10 +1477,10 @@ public class PlannerTest {
     public void fillingMoreThanThereWasRoomForCorrectsTheCount() {
         Basket tracked = new Basket();
         tracked.message("The basket contains: 28 x Redwood logs.");
-        tracked.cancel();
-        tracked.update(1, Map.of(ItemID.REDWOOD_LOGS, 25), null, false);
+        tracked.cancel(0);
+        tracked.update(1, Map.of(ItemID.REDWOOD_LOGS, 25), null, 0);
         tracked.used(1, Basket.Use.FILL);
-        tracked.update(2, Map.of(), null, true);
+        tracked.update(2, Map.of(), null, 1);
 
         assertTrue(!tracked.known());
         assertEquals(25, tracked.total());

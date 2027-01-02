@@ -6,13 +6,17 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.inject.Guice;
 import java.util.List;
 import java.util.Map;
+import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.Item;
@@ -21,6 +25,7 @@ import net.runelite.api.ItemContainer;
 import net.runelite.api.Player;
 import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ItemContainerChanged;
@@ -114,7 +119,7 @@ public class PluginTest {
         when(player.getAnimation()).thenReturn(-1);
         when(client.getLocalPlayer()).thenReturn(player);
         when(client.getBoostedSkillLevel(Skill.FLETCHING)).thenReturn(99);
-        when(config.shortestPath()).thenReturn(false);
+        when(config.directions()).thenReturn(ValeMasterConfig.Directions.OFF);
         when(itemManager.getItemComposition(anyInt())).thenAnswer(call -> {
             ItemComposition composition = mock(ItemComposition.class);
             int id = call.getArgument(0);
@@ -214,7 +219,7 @@ public class PluginTest {
         Plugin map = new WorldMap();
         when(pluginManager.getPlugins()).thenReturn(List.of(map));
         when(pluginManager.isPluginEnabled(map)).thenReturn(true);
-        when(config.shortestPath()).thenReturn(true);
+        when(config.directions()).thenReturn(ValeMasterConfig.Directions.SHORTEST_PATH);
         stocked(3, 21);
         basketHolds("28 x Redwood logs");
         bank(ItemID.REDWOOD_LOGS, 500);
@@ -232,6 +237,70 @@ public class PluginTest {
         plugin.cue = Planner.Cue.RUN;
         assertTrue(panel.headline(plugin.step).startsWith("Go to totem"));
         assertEquals("Fletch on the way", panel.detail(plugin.step));
+    }
+
+    @PluginDescriptor(name = "Shortest Path")
+    private static class Paths extends Plugin {}
+
+    @Test
+    public void theChosenPluginGivesDirectionsWhenBothAreOn() {
+        Plugin map = new WorldMap();
+        Plugin paths = new Paths();
+        when(pluginManager.getPlugins()).thenReturn(List.of(map, paths));
+        when(pluginManager.isPluginEnabled(map)).thenReturn(true);
+        when(pluginManager.isPluginEnabled(paths)).thenReturn(true);
+        inventory(ItemID.KNIFE, 1, ItemID.REDWOOD_LOGS, 25);
+
+        when(config.directions()).thenReturn(ValeMasterConfig.Directions.SHORTEST_PATH);
+        tick();
+        assertFalse(plugin.mapRoutes);
+
+        when(config.directions()).thenReturn(ValeMasterConfig.Directions.REIMAGINED_WORLD_MAP);
+        tick();
+        assertTrue(plugin.mapRoutes);
+
+        // Only the other one is on.
+        when(pluginManager.isPluginEnabled(map)).thenReturn(false);
+        tick();
+        assertFalse(plugin.mapRoutes);
+        assertFalse(plugin.shortestPathMissing);
+
+        when(pluginManager.isPluginEnabled(paths)).thenReturn(false);
+        tick();
+        assertTrue(plugin.shortestPathMissing);
+    }
+
+    /** Reimagined World Map leaves the drawing to Shortest Path when set to, so hiding that would leave no line. */
+    @Test
+    public void shortestPathIsOnlyHiddenWhenTheMapPlansTheWay() {
+        Plugin map = new WorldMap();
+        when(pluginManager.getPlugins()).thenReturn(List.of(map));
+        when(pluginManager.isPluginEnabled(map)).thenReturn(true);
+        when(config.directions()).thenReturn(ValeMasterConfig.Directions.REIMAGINED_WORLD_MAP);
+        when(configManager.getConfiguration("hdmapreforged", "routePlanner")).thenReturn("SHORTEST_PATH");
+        inventory(ItemID.KNIFE, 1, ItemID.REDWOOD_LOGS, 25);
+        tick();
+        assertTrue(plugin.mapSetting.contains("Route planner"));
+
+        when(configManager.getConfiguration("hdmapreforged", "routePlanner")).thenReturn("OWN");
+        tick();
+        tick();
+        assertNull(plugin.mapSetting);
+
+        ArgumentCaptor<PluginMessage> sent = ArgumentCaptor.forClass(PluginMessage.class);
+        verify(eventBus, times(2)).post(sent.capture());
+        assertEquals(Map.of(), sent.getAllValues().get(0).getData().get("config"));
+        assertFalse(((Map<?, ?>) sent.getAllValues().get(1).getData().get("config")).isEmpty());
+    }
+
+    @Test
+    public void directionsTurnedOffBeforeTheDropdownStayOff() {
+        when(configManager.getConfiguration(ValeMasterConfig.GROUP, "shortestPath"))
+                .thenReturn("false");
+        plugin.onProfileChanged(null);
+
+        verify(configManager).setConfiguration(ValeMasterConfig.GROUP, "directions", ValeMasterConfig.Directions.OFF);
+        verify(configManager).unsetConfiguration(ValeMasterConfig.GROUP, "shortestPath");
     }
 
     @Test
@@ -426,6 +495,43 @@ public class PluginTest {
     }
 
     @Test
+    public void chosenFlowersSurviveWalkingPastABank() {
+        when(config.trailDetour()).thenReturn(50);
+        List<WorldPoint> flowers = List.of(new WorldPoint(1430, 3347, 0), new WorldPoint(1432, 3347, 0));
+        inventory(
+                ItemID.KNIFE,
+                1,
+                ItemID.REDWOOD_LOGS,
+                1,
+                ItemID.REDWOOD_HIKING_STAFF,
+                1,
+                ItemID.REDWOOD_HIKING_STAFF,
+                1,
+                ItemID.REDWOOD_HIKING_STAFF,
+                1,
+                ItemID.REDWOOD_HIKING_STAFF,
+                1);
+        for (WorldPoint flower : flowers) {
+            net.runelite.api.GameObject trail = mock(net.runelite.api.GameObject.class);
+            net.runelite.api.DynamicObject shape = mock(net.runelite.api.DynamicObject.class);
+            net.runelite.api.Animation animation = mock(net.runelite.api.Animation.class);
+            when(animation.getId())
+                    .thenReturn(SceneOverlay.UNUSED_TRAIL_ANIMATIONS.iterator().next());
+            when(shape.getAnimation()).thenReturn(animation);
+            when(trail.getRenderable()).thenReturn(shape);
+            when(trail.getWorldLocation()).thenReturn(flower);
+            plugin.entTrails.add(trail);
+        }
+        standAt(new WorldPoint(1395, 3347, 0));
+        tick();
+        assertEquals(java.util.Set.copyOf(flowers), java.util.Set.copyOf(plugin.trailRoute.remaining()));
+
+        standAt(new WorldPoint(1412, 3350, 0));
+        tick();
+        assertEquals(java.util.Set.copyOf(flowers), java.util.Set.copyOf(plugin.trailRoute.remaining()));
+    }
+
+    @Test
     public void aFullBagDropsADecorationToEmptyTheBasket() {
         staves(26);
         basketHolds("18 x Redwood logs");
@@ -456,6 +562,100 @@ public class PluginTest {
         assertNull(plugin.toDrop);
         assertEquals(Planner.Action.BANK, plugin.step.action);
         assertTrue(plugin.junk.contains(ItemID.REDWOOD_HIKING_STAFF));
+        assertEquals("Bank other items to make room", panel.warning(plugin.step));
+    }
+
+    /** Seen in game: with no logs inside, the same option moves leaves in and out. */
+    @Test
+    public void movingLeavesAtTheBankProvesThereAreNoLogs() {
+        for (String message : List.of(
+                "You deposit leaves from your Forestry kit into your bank.",
+                "You withdraw leaves from your bank to your Forestry kit.")) {
+            plugin.basket.load("guess,19669:5");
+            inventory(ItemID.FORESTRY_BASKET_OPEN, 1, ItemID.KNIFE, 1);
+            assertFalse(plugin.basket.known());
+
+            ChatMessage event = new ChatMessage();
+            event.setType(ChatMessageType.GAMEMESSAGE);
+            event.setMessage(message);
+            plugin.onChatMessage(event);
+
+            assertTrue(plugin.basket.known());
+            assertEquals(0, plugin.basket.total());
+        }
+    }
+
+    @Test
+    public void aBasketThatNeverAnswersAtTheBankIsEmpty() {
+        plugin.basket.load("guess,19669:5");
+        inventory(ItemID.FORESTRY_BASKET_OPEN, 1, ItemID.KNIFE, 1);
+        bank(ItemID.REDWOOD_LOGS, 500);
+        net.runelite.api.MenuEntry fill = mock(net.runelite.api.MenuEntry.class);
+        when(fill.getOption()).thenReturn("Fill");
+        when(fill.getItemId()).thenReturn(ItemID.FORESTRY_BASKET_OPEN);
+        int start = client.getTickCount();
+        plugin.onMenuOptionClicked(new net.runelite.api.events.MenuOptionClicked(fill));
+        plugin.onMenuOptionClicked(new net.runelite.api.events.MenuOptionClicked(fill));
+        assertFalse(plugin.basket.known());
+
+        when(client.getTickCount()).thenReturn(start + 3);
+        plugin.onMenuOptionClicked(new net.runelite.api.events.MenuOptionClicked(fill));
+        assertTrue(plugin.basket.known());
+        assertEquals(0, plugin.basket.total());
+    }
+
+    @Test
+    public void onlyAnOpenBasketTakesInALogPickedUp() {
+        for (boolean open : new boolean[] {true, false}) {
+            plugin.basket.load("known,19669:3");
+            inventory(open ? ItemID.FORESTRY_BASKET_OPEN : ItemID.FORESTRY_BASKET_CLOSED, 1, ItemID.KNIFE, 1);
+            plugin.onGameTick(new GameTick());
+            WorldPoint here = client.getLocalPlayer().getWorldLocation();
+            net.runelite.api.MenuEntry take = mock(net.runelite.api.MenuEntry.class);
+            when(take.getOption()).thenReturn("Take");
+            when(take.getIdentifier()).thenReturn(ItemID.REDWOOD_LOGS);
+            plugin.onMenuOptionClicked(new net.runelite.api.events.MenuOptionClicked(take));
+            net.runelite.api.TileItem log = mock(net.runelite.api.TileItem.class);
+            when(log.getId()).thenReturn(ItemID.REDWOOD_LOGS);
+            net.runelite.api.Tile tile = mock(net.runelite.api.Tile.class);
+            when(tile.getWorldLocation()).thenReturn(here);
+            plugin.onItemDespawned(new net.runelite.api.events.ItemDespawned(tile, log));
+            plugin.onGameTick(new GameTick());
+
+            assertEquals(open ? 4 : 3, plugin.basket.total());
+        }
+    }
+
+    /** Shortest Path adds the two together for a whistle that uses charges. */
+    @Test
+    public void everyWhistleHasToSaveTheSame() {
+        for (int whistle : new int[] {
+            ItemID.HG_QUETZALWHISTLE_BASIC, ItemID.HG_QUETZALWHISTLE_PERFECTED,
+        }) {
+            Map<String, Object> settings = ValeMasterPlugin.pathSettings(Map.of(whistle, 1));
+            assertEquals(20, settings.get("costConsumableTeleportationItems"));
+            assertEquals(0, settings.get("costQuetzalWhistle"));
+        }
+        assertEquals(
+                20,
+                ValeMasterPlugin.pathSettings(Map.of(ItemID.HG_QUETZALWHISTLE_PERFECTED_INFINITE, 1))
+                        .get("costQuetzalWhistle"));
+    }
+
+    @Test
+    public void logsMakeWayForTheKnife() {
+        int[] items = new int[56];
+        for (int i = 0; i < 28; i++) {
+            items[2 * i] = i == 0 ? ItemID.LOG_BASKET_CLOSED : i < 20 ? ItemID.LOBSTER : ItemID.REDWOOD_LOGS;
+            items[2 * i + 1] = 1;
+        }
+        inventory(items);
+        basketHolds("10 x Redwood logs");
+        bank(ItemID.KNIFE, 1, ItemID.REDWOOD_LOGS, 500);
+        tick();
+
+        assertEquals(Planner.Action.BANK, plugin.step.action);
+        assertTrue(plugin.junk.contains(ItemID.REDWOOD_LOGS));
         assertEquals("Bank other items to make room", panel.warning(plugin.step));
     }
 
@@ -507,20 +707,7 @@ public class PluginTest {
     @Test
     public void theReasonForTheWoodFollowsWhatIsOwned() {
         inventory(ItemID.FORESTRY_BASKET_OPEN, 1, ItemID.KNIFE, 1);
-        basketHolds("28 x Oak logs");
         bank(ItemID.REDWOOD_LOGS, 729, ItemID.OAK_LOGS, 2488);
-        tick();
-        assertEquals(
-                "Your forestry basket still has 28, so they get used first. To switch, bank them or set Logs to Redwood.",
-                plugin.reason);
-
-        inventory(ItemID.LOG_BASKET_OPEN, 1, ItemID.KNIFE, 1);
-        tick();
-        assertEquals(
-                "Your log basket still has 28, so they get used first. To switch, bank them or set Logs to Redwood.",
-                plugin.reason);
-
-        basketHolds("0 x Oak logs");
         tick();
         assertEquals("The best logs you own and can use.", plugin.reason);
 
@@ -533,6 +720,84 @@ public class PluginTest {
         assertEquals("You picked oak in the Logs setting. Set it to Auto to use your best.", plugin.reason);
     }
 
+    @Test
+    public void theBankSwitchesToBetterLogsAndEmptiesTheOldOnes() {
+        inventory(ItemID.FORESTRY_BASKET_OPEN, 1, ItemID.KNIFE, 1);
+        basketHolds("28 x Oak logs");
+        bank(ItemID.REDWOOD_LOGS, 729, ItemID.OAK_LOGS, 2488);
+        tick();
+
+        assertEquals(Tier.REDWOOD, plugin.supplies.tier);
+        assertTrue(plugin.emptyWithButton());
+        assertEquals("Empty your forestry basket", panel.headline(plugin.step));
+        assertEquals("Click Empty containers", panel.detail(plugin.step));
+        assertTrue(plugin.useItems.isEmpty());
+
+        // Without the button it is done on the basket, where a forestry basket's option is called Empty or Fill.
+        when(client.getVarbitValue(VarbitID.BANK_HIDEDEPOSITCONTAINERS)).thenReturn(1);
+        tick();
+        assertEquals("Right-click it, pick Empty or Fill", panel.detail(plugin.step));
+        assertEquals(List.of("Empty", "Fill"), plugin.wantedOptions().get("Item " + ItemID.FORESTRY_BASKET_OPEN));
+        net.runelite.api.MenuEntry fill = mock(net.runelite.api.MenuEntry.class);
+        when(fill.getOption()).thenReturn("Fill");
+        when(fill.getItemId()).thenReturn(ItemID.FORESTRY_BASKET_OPEN);
+        plugin.onMenuOptionClicked(new net.runelite.api.events.MenuOptionClicked(fill));
+        plugin.basket.message("You empty your basket into the bank.");
+        tick();
+        assertEquals(0, plugin.basket.total());
+
+        // That Fill emptied it, so a deposit that follows did not go inside.
+        plugin.onMenuOptionClicked(new net.runelite.api.events.MenuOptionClicked(fill));
+        inventory(ItemID.FORESTRY_BASKET_OPEN, 1, ItemID.KNIFE, 1, ItemID.REDWOOD_LOGS, 5);
+        tick();
+        inventory(ItemID.FORESTRY_BASKET_OPEN, 1, ItemID.KNIFE, 1);
+        tick();
+        assertEquals(0, plugin.basket.total());
+        assertTrue(plugin.basket.known());
+    }
+
+    @Test
+    public void otherLogsInTheBagAreBankedBeforeAnyGoInTheBasket() {
+        inventory(ItemID.FORESTRY_BASKET_OPEN, 1, ItemID.KNIFE, 1, ItemID.OAK_LOGS, 1, ItemID.REDWOOD_LOGS, 1);
+        bank(ItemID.REDWOOD_LOGS, 729, ItemID.OAK_LOGS, 2488);
+        tick();
+
+        assertEquals("Bank your other logs", panel.headline(plugin.step));
+        assertTrue(plugin.junk.contains(ItemID.OAK_LOGS));
+    }
+
+    /** Emptied first, the logs would fill the same slots again and the decorations would never fit. */
+    @Test
+    public void withLittleRoomDecorationsAreTakenBeforeTheBasketIsEmptied() {
+        when(client.getBoostedSkillLevel(Skill.FLETCHING)).thenReturn(43);
+        int[] items = new int[40];
+        java.util.Arrays.fill(items, 1);
+        for (int i = 0; i < 20; i++) {
+            items[2 * i] = i == 0 ? ItemID.KNIFE : i == 1 ? ItemID.LOG_BASKET_CLOSED : ItemID.HAMMER;
+        }
+        inventory(items);
+        basketHolds("27 x Willow logs");
+        bank(ItemID.UNSTRUNG_WILLOW_LONGBOW, 3);
+        tick();
+        when(client.getWidget(InterfaceID.Bankmain.UNIVERSE)).thenReturn(null);
+        tick();
+
+        assertTrue(plugin.withdraw.toString(), plugin.withdraw.containsKey(ItemID.UNSTRUNG_WILLOW_LONGBOW));
+        assertEquals(Planner.Action.BANK, plugin.step.action);
+    }
+
+    @Test
+    public void awayFromTheBankCarriedLogsGetUsedUp() {
+        bank(ItemID.REDWOOD_LOGS, 729);
+        when(client.getWidget(InterfaceID.Bankmain.UNIVERSE)).thenReturn(null);
+        inventory(ItemID.KNIFE, 1, ItemID.OAK_LOGS, 20);
+        Player player = client.getLocalPlayer();
+        when(player.getWorldLocation()).thenReturn(Site.FOUR.location);
+        tick();
+
+        assertEquals(Tier.OAK, plugin.supplies.tier);
+    }
+
     /** The heading and every line have to fit in the two rows under the gear. */
     @Test
     public void everyReasonFitsUnderTheGear() {
@@ -542,11 +807,9 @@ public class PluginTest {
                 graphics.getFontMetrics(net.runelite.client.ui.FontManager.getRunescapeSmallFont());
         int heading = graphics.getFontMetrics(net.runelite.client.ui.FontManager.getRunescapeFont())
                 .getAscent();
-        String longest =
-                "Your forestry basket still has 28, so they get used first. To switch, bank them or set Logs to Redwood.";
-        int lines = BankReasonOverlay.wrap(longest, small, BankReasonOverlay.SPACE.width)
-                .size();
-        assertTrue(lines + " lines", heading + lines * small.getHeight() <= BankReasonOverlay.SPACE.height);
+        String longest = "You picked redwood in the Logs setting. Set it to Auto to use your best.";
+        int lines = BankOverlay.wrap(longest, small, BankOverlay.SPACE.width).size();
+        assertTrue(lines + " lines", heading + lines * small.getHeight() <= BankOverlay.SPACE.height);
     }
 
     @Test
@@ -598,7 +861,11 @@ public class PluginTest {
         tick();
 
         assertEquals(Planner.Action.EMPTY_BASKET, plugin.step.action);
-        assertEquals("It holds another wood", panel.detail(plugin.step));
+        assertEquals("Click Empty containers", panel.detail(plugin.step));
+
+        when(client.getVarbitValue(VarbitID.BANK_HIDEDEPOSITCONTAINERS)).thenReturn(1);
+        tick();
+        assertEquals("Right-click it, pick Empty", panel.detail(plugin.step));
     }
 
     @Test
@@ -680,6 +947,24 @@ public class PluginTest {
         standAt(Site.SEVEN.location);
         tick();
         assertEquals(-1, plugin.secondsLeft(Site.SEVEN));
+    }
+
+    /** Seen in game: from the middle of a log balance the only way on it finds is the whistle. */
+    @Test
+    public void noRouteIsAskedForOnAShortcut() {
+        when(config.directions()).thenReturn(ValeMasterConfig.Directions.SHORTEST_PATH);
+        inventory(ItemID.KNIFE, 1, ItemID.REDWOOD_LOGS, 25);
+        standAt(new WorldPoint(1453, 3333, 0));
+        when(client.getLocalPlayer().getPoseAnimation()).thenReturn(AnimationID.HUMAN_WALK_LOGBALANCE);
+        tick();
+        tick();
+        tick();
+        verify(eventBus, never()).post(any(PluginMessage.class));
+
+        when(client.getLocalPlayer().getPoseAnimation()).thenReturn(AnimationID.HUMAN_RUNNING);
+        tick();
+        tick();
+        verify(eventBus, atLeastOnce()).post(any(PluginMessage.class));
     }
 
     @Test

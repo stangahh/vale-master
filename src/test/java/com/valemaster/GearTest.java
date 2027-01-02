@@ -112,9 +112,9 @@ public class GearTest {
     @Test
     public void theBasketKnowsWhenItHoldsAnotherWood() {
         Basket basket = new Basket();
-        basket.update(1, Map.of(), null, true);
+        basket.update(1, Map.of(), null, 1);
         basket.message("The basket contains: 12 x Oak logs.");
-        basket.update(2, Map.of(), null, true);
+        basket.update(2, Map.of(), null, 1);
 
         assertTrue(basket.holdsOther(ItemID.MAPLE_LOGS));
         assertFalse(basket.holdsOther(ItemID.OAK_LOGS));
